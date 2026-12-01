@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi lista de vida eBird</title>
+  <meta name="description" content="Muestra tu lista de vida de eBird / Merlin. Tus datos no salen de tu navegador.">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try { var t = localStorage.getItem('ebird-lifelist:theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (_) {}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <h1>🐦 Mi lista de vida</h1>
+      <nav>
+        <a href="#lista">Lista</a>
+        <a href="#instalar">Instalar</a>
+        <button id="theme-btn" type="button" class="ghost" title="Cambiar tema">◐</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="status" class="status" role="status" hidden></div>
+
+    <section id="empty" class="card" hidden>
+      <h2>Aún no hay ninguna lista cargada</h2>
+      <p>Usa el <a href="#instalar">marcador</a> en ebird.org, o sube el CSV de tu lista de vida:</p>
+      <label class="upload">
+        <input type="file" accept=".csv,text/csv" class="file-input">
+        <span class="btn">Subir CSV…</span>
+      </label>
+    </section>
+
+    <section id="app" hidden>
+      <div class="summary card">
+        <div class="big"><span id="total">0</span><small>especies</small></div>
+        <div class="summary-meta">
+          <div id="subtitle"></div>
+          <div id="source" class="muted"></div>
+        </div>
+      </div>
+
+      <div class="controls card">
+        <input id="search" type="search" placeholder="Buscar especie, lugar…" autocomplete="off">
+        <select id="region" aria-label="Región"></select>
+        <select id="sort" aria-label="Orden">
+          <option value="newest">Más recientes</option>
+          <option value="oldest">Más antiguas</option>
+          <option value="taxon">Orden taxonómico</option>
+          <option value="name">Nombre</option>
+        </select>
+        <label class="check"><input id="es-names" type="checkbox" checked> Nombres en español</label>
+        <label class="check"><input id="show-all" type="checkbox"> Incluir no contables</label>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" data-view="list" aria-selected="true">Especies</button>
+        <button type="button" role="tab" data-view="timeline" aria-selected="false">Por fecha</button>
+      </div>
+
+      <section id="view-list">
+        <p id="count-line" class="muted"></p>
+        <ol id="species" class="species"></ol>
+      </section>
+
+      <section id="view-timeline" hidden>
+        <p class="muted">Especies nuevas por mes (respeta la región y la búsqueda).</p>
+        <div id="timeline"></div>
+      </section>
+
+      <div class="card actions">
+        <label class="upload">
+          <input type="file" accept=".csv,text/csv" class="file-input">
+          <span class="btn ghost">Subir otro CSV…</span>
+        </label>
+        <button id="clear" type="button" class="btn ghost">Borrar datos de este navegador</button>
+      </div>
+    </section>
+
+    <section id="instalar" class="card install">
+      <h2>Cómo cargar tu lista</h2>
+      <p>eBird no ofrece una forma de dar acceso a otras webs, así que la lista se copia desde tu propia sesión de eBird, <strong>dentro de tu navegador</strong>. Tus datos no se envían a ningún servidor: solo se guardan en este navegador.</p>
+
+      <h3>Opción 1 · Marcador (recomendado)</h3>
+      <ol>
+        <li>Arrastra este botón a tu barra de marcadores:
+          <a id="bookmarklet" class="bookmarklet" href="#instalar" title="Arrástrame a la barra de marcadores">📋 Mi lista eBird</a>
+        </li>
+        <li>Entra en <a href="https://ebird.org/home" target="_blank" rel="noopener">ebird.org</a> con tu cuenta (la misma de Merlin).</li>
+        <li>Pulsa el marcador. Se abrirá esta página con tu lista actualizada.</li>
+      </ol>
+      <details>
+        <summary>¿No puedes arrastrarlo? (móvil, Safari…)</summary>
+        <p>Crea un marcador cualquiera, edítalo y pega este código como dirección (URL):</p>
+        <div class="copy-row">
+          <input id="bookmarklet-code" type="text" readonly aria-label="Código del marcador">
+          <button id="copy-bookmarklet" type="button" class="btn">Copiar</button>
+        </div>
+        <p class="muted">Si el navegador bloquea la ventana nueva, permite ventanas emergentes para ebird.org.</p>
+      </details>
+
+      <h3>Opción 2 · Subir el archivo</h3>
+      <ol>
+        <li>Con la sesión de eBird iniciada, abre
+          <a href="https://ebird.org/lifelist?r=world&amp;time=life&amp;fmt=csv" target="_blank" rel="noopener">este enlace</a>: se descarga <code>ebird_world_life_list.csv</code>.</li>
+        <li>Súbelo aquí:
+          <label class="upload inline">
+            <input type="file" accept=".csv,text/csv" class="file-input">
+            <span class="btn">Subir CSV…</span>
+          </label>
+        </li>
+      </ol>
+      <p class="muted">También acepta <code>MyEBirdData.csv</code> de <a href="https://ebird.org/downloadMyData" target="_blank" rel="noopener">Descargar mis datos</a>; en ese caso la lista se calcula a partir de todas tus observaciones (aproximada: no indica especies exóticas).</p>
+    </section>
+  </main>
+
+  <footer class="wrap muted foot">
+    Datos de <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a> (Cornell Lab of Ornithology). Proyecto personal, sin relación con Cornell.
+  </footer>
+
+  <script src="bookmarklet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

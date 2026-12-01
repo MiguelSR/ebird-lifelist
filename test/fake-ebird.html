@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Fake eBird (test)</title>
+  <script src="http://localhost:8000/bookmarklet.js"></script>
+</head>
+<body>
+  <h1>Fake eBird (local test)</h1>
+  <p>Session: <strong id="s"></strong> · <a href="/login">login</a> · <a href="/logout">logout</a></p>
+  <p>Bookmarklet built for app <code>http://localhost:8000/</code> and this origin:
+    <a id="bm" href="#">📋 Mi lista eBird</a></p>
+  <script>
+    document.getElementById('s').textContent = /session=1/.test(document.cookie) ? 'logged in' : 'logged out';
+    // Same code as the real bookmarklet, but allowed to run on this origin.
+    document.getElementById('bm').href = EbirdBookmarklet.build('http://localhost:8000/', location.origin);
+  </script>
+</body>
+</html>
