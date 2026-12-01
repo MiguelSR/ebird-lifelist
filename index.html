@@ -88,16 +88,14 @@
             <option value="200">200 km</option>
           </select>
           <button id="locate" type="button" class="btn ghost" title="Mide las distancias desde donde estás (la ubicación no sale de tu navegador)">📍 Usar mi ubicación</button>
-          <p class="muted small">Las distancias se miden desde tu ubicación o, si no la compartes, desde el centro de la zona:
-            un código de región de eBird, como país (<code>ES</code>), comunidad (<code>ES-AN</code>) o provincia
-            (<code>ES-AN-GD</code> es Granada). Si pulsas el marcador en ebird.org, también se añaden las «Especies en la mira» de
-            esa zona.</p>
         </form>
         <p id="targets-meta" class="muted"></p>
         <div id="targets" class="bird-grid"></div>
         <p class="center"><button id="targets-more" type="button" class="btn ghost" hidden>Mostrar más</button></p>
         <details class="muted small how">
           <summary>¿Cómo se calcula la puntuación?</summary>
+          <p>Las distancias se miden desde tu ubicación o, si no la compartes, desde el centro de la zona: un código de región de
+            eBird, como país (<code>ES</code>), comunidad (<code>ES-AN</code>) o provincia (<code>ES-AN-GD</code> es Granada).</p>
           <p>Para cada especie que te falta se busca <strong>el mejor sitio al que ir</strong>:</p>
           <ul>
             <li><strong>Facilidad</strong> en cada zona de unos 10 km de España: cuántos lugares distintos tienen citas de la especie
@@ -106,7 +104,8 @@
             <li><strong>Cercanía</strong>: baja con la distancia desde tu ubicación (o desde el centro de la zona elegida), según
               tu radio de viaje: a esa distancia cuenta un 37 %, al doble un 14 %.</li>
           </ul>
-          <p>La puntuación es la mejor combinación facilidad × cercanía, escalada de 0 a 100. Así, una especie fácil un poco más
+          <p>La puntuación es la mejor combinación facilidad × cercanía, escalada de 0 a 100 y mostrada como «Muy fácil» (70 o más),
+            «Fácil» (40–69) o «Posible». Si hay un sitio bastante más cerca casi igual de bueno, se propone ese. Así, una especie fácil un poco más
             lejos aparece antes que una rareza vista una sola vez cerca de ti.
             Si pulsas el marcador en ebird.org, la ficha añade la frecuencia histórica de «Especies en la mira» (este mes y el
             siguiente) y la usa para desempatar. Tu ubicación no sale de tu navegador. Fotos y textos: Wikipedia.</p>

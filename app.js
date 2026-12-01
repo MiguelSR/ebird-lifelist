@@ -615,9 +615,15 @@
         var lat = (e[0] + 0.5) * cell, lng = (e[1] + 0.5) * cell;
         var d = km(lat - O.lat, lng - O.lng, O.lat);
         var ease = locs / (locs + 20) * Math.exp(-age / 15);
-        return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: e[3], ease: ease, value: ease * close(d) };
+        // age: most recent report in the cell or its neighbours (what the ease uses).
+        return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: age, ease: ease, value: ease * close(d) };
       });
       places.sort(function (a, b) { return b.value - a.value; });
+      // If a much closer place is almost as good (≥ 70 %), recommend that one.
+      var top = places[0];
+      var nearer = places.filter(function (p) { return p.km < top.km - 10 && p.value >= 0.7 * top.value; })
+        .sort(function (a, b) { return a.km - b.km; })[0];
+      if (nearer) places = [nearer].concat(places.filter(function (p) { return p !== nearer; }));
       // Alternatives: the best places at least 20 km away from the ones already chosen.
       var chosen = [places[0]];
       for (var k = 1; k < places.length && chosen.length < 3; k++) {
@@ -661,6 +667,15 @@
   function fmtKm(d) {
     return d < 3 ? 'muy cerca' : 'a ' + (d < 10 ? d.toFixed(0) : Math.round(d / 5) * 5) + ' km';
   }
+  /** "Sierra Nevada PNat--Humedal de Padul" → "Humedal de Padul" (eBird hotspot names nest with "--"). */
+  function shortSpot(name) {
+    var parts = String(name).split(/\s*(?:--|—)\s*/);
+    return parts[parts.length - 1] || name;
+  }
+  function spotLink(spot) {
+    return '<a href="https://ebird.org/hotspot/' + encodeURIComponent(spot[1]) + '" target="_blank" rel="noopener" title="' +
+      esc(spot[0]) + '">' + esc(shortSpot(spot[0])) + '</a>';
+  }
   function fmtAge(days) {
     return days <= 0 ? 'hoy' : days === 1 ? 'ayer' : 'hace ' + days + ' días';
   }
@@ -669,67 +684,77 @@
     var label = state.all.cells && state.all.cells[p.key];
     var where = fmtKm(p.km);
     if (!label) return where;
-    var name = esc(label[0]);
-    return where + ', zona de ' + (link
-      ? '<a href="https://ebird.org/hotspot/' + encodeURIComponent(label[1]) + '" target="_blank" rel="noopener">' + name + '</a>'
-      : name);
+    return where + ', ' + (link ? spotLink(label) : esc(shortSpot(label[0])));
   }
-  function placeLine(p) {
-    return '<strong>' + placeName(p, true) + '</strong>: ' + p.locs + (p.locs === 1 ? ' lugar' : ' lugares') +
-      ' con citas en esa zona' + (p.areaLocs > p.locs ? ' (' + p.areaLocs + ' en los alrededores)' : '') +
-      ', la última ' + fmtAge(p.age);
+  /** Plain-language label for the 0–100 score (shown instead of the number). */
+  function easeLabel(score) {
+    return score >= 70 ? ['Muy fácil', 'easy'] : score >= 40 ? ['Fácil', 'medium'] : ['Posible', 'hard'];
   }
 
+  /**
+   * Species card: only what is needed to decide (photo, name, how easy, where
+   * to go). Everything else lives in the "Más" disclosure.
+   */
   function birdCard(t) {
     var tx = state.taxo[t.code] || [];
     var sci = tx[0] || '', es = tx[1] || '', en = t.en || tx[2] || '';
     var name = (state.prefs.esNames && es) || en || es || t.code;
+    var month = MONTHS_ES_LONG[new Date().getMonth()];
     var bestReg = t.places && state.all.regions && regionForPoint(state.all.regions, t.places[0].lat, t.places[0].lng);
     var region = bestReg ? bestReg.code : t.season ? t.season.province.code : targetRegion();
-    var badges = '';
-    if (t.season && t.season.ratio >= 1.5 && t.season.f >= 0.05) {
-      badges += ' <span class="badge season" title="En ' + esc(t.season.province.name) + ' se cita ' +
-        t.season.ratio.toFixed(1).replace('.', ',') + ' veces más en ' + MONTHS_ES_LONG[new Date().getMonth()] + ' que de media">De temporada</span>';
-    } else if (t.seasonal >= 1.5) badges += ' <span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>';
+    var seasonal = (t.season && t.season.ratio >= 1.5 && t.season.f >= 0.05) || t.seasonal >= 1.5;
+    var label = easeLabel(t.score);
     var w = state.wiki[sci];
     var photo = w && w.img
       ? '<div class="bird-photo"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
       : '<div class="bird-photo empty"><span>🐦</span></div>';
-    var stats = '';
-    if (t.fNow != null) {
-      stats += '<div class="freq"><div class="freq-bar"><span style="width:' + Math.min(100, t.fNow) + '%"></span></div>' +
-        '<div class="freq-text">En el <strong>' + fmtPct(t.fNow) + '</strong> de las listas de ' + esc(state.targets.regionName || state.targets.region) +
-        ' en ' + monthsLabel(state.targets.months) + '</div></div>';
-    }
+
+    // The one line that matters: where to go.
+    var where;
     if (t.places) {
-      var best = t.places[0];
-      stats = '<div class="freq"><div class="freq-bar recent"><span style="width:' + Math.round(100 * best.ease) + '%"></span></div>' +
-        '<div class="freq-text">Mejor opción: ' + placeLine(best) + '</div></div>' + stats;
-      var others = t.places.slice(1, 3).filter(function (p) { return p.value > best.value * 0.25; });
-      if (others.length) {
-        stats += '<div class="freq-text muted">También: ' + others.map(function (p) {
-          return placeName(p, false) + ' (' + p.areaLocs + (p.areaLocs === 1 ? ' lugar' : ' lugares') + ')';
-        }).join(' · ') + '</div>';
-      }
+      var best = t.places[0], spot = state.all.cells && state.all.cells[best.key];
+      where = '📍 ' + (spot ? spotLink(spot) + ' · ' : '') + fmtKm(best.km) + ' · vista ' + fmtAge(best.age);
+    } else if (t.season) {
+      where = '📅 Suele verse en ' + esc(t.season.province.name) + ' en ' + month;
+    } else if (t.fNow != null) {
+      where = '📅 En el ' + fmtPct(t.fNow) + ' de las listas de tu zona en esta época';
+    } else {
+      where = '';
+    }
+
+    // Details, hidden until asked for.
+    var more = [];
+    if (sci) more.push('<i>' + esc(sci) + '</i>' + (en && name !== en ? ' · ' + esc(en) : '') + (tx[3] ? ' · ' + esc(tx[3]) : ''));
+    if (t.places) {
+      var b0 = t.places[0];
+      more.push('Zona recomendada: ' + b0.locs + (b0.locs === 1 ? ' lugar' : ' lugares') + ' con citas en los últimos 30 días' +
+        (b0.areaLocs > b0.locs ? ' (' + b0.areaLocs + ' contando los alrededores)' : '') + '.');
+      var others = t.places.slice(1, 3).filter(function (p) { return p.value > b0.value * 0.25; });
+      if (others.length) more.push('Otras opciones: ' + others.map(function (p) { return placeName(p, true); }).join(' · ') + '.');
     }
     if (t.season) {
-      stats += '<div class="freq"><div class="freq-bar"><span style="width:' + Math.round(100 * t.season.f) + '%"></span></div>' +
-        '<div class="freq-text">Época: en ' + esc(t.season.province.name) + ' se cita el <strong>' + fmtPct(100 * t.season.f) +
-        '</strong> de los días de ' + MONTHS_ES_LONG[new Date().getMonth()] + ' (últimos ' + state.season.years + ' años)</div></div>';
+      more.push('En ' + esc(t.season.province.name) + ' se cita el ' + fmtPct(100 * t.season.f) + ' de los días de ' + month +
+        ' (últimos ' + state.season.years + ' años).');
     }
+    if (t.fNow != null && state.targets) {
+      more.push('«Especies en la mira» de eBird: en el ' + fmtPct(t.fNow) + ' de las listas de tu zona en ' + monthsLabel(state.targets.months) + '.');
+    }
+
     return '<article class="bird card" data-sci="' + esc(sci) + '">' + photo +
       '<div class="bird-body">' +
         '<div class="bird-top"><h3>' + esc(name) + '</h3>' +
-          '<span class="score" title="Puntuación (0–100)">' + t.score + '</span></div>' +
-        '<div class="bird-sci">' + (sci ? '<i>' + esc(sci) + '</i>' : '') + (en && name !== en ? ' · ' + esc(en) : '') +
-          (tx[3] ? ' · ' + esc(tx[3]) : '') + '</div>' +
-        (badges ? '<div>' + badges + '</div>' : '') + stats +
-        '<p class="bird-extract">' + (w ? esc(w.extract) : '') + '</p>' +
-        '<div class="bird-links">' +
-          '<a href="https://ebird.org/species/' + encodeURIComponent(t.code) + '/' + encodeURIComponent(region) + '" target="_blank" rel="noopener">Ficha en eBird</a>' +
-          '<a href="https://ebird.org/map/' + encodeURIComponent(t.code) + '" target="_blank" rel="noopener">Mapa</a>' +
-          '<a class="wiki-link" href="' + (w && w.url ? esc(w.url) : '#') + '" target="_blank" rel="noopener"' + (w && w.url ? '' : ' hidden') + '>Wikipedia</a>' +
-        '</div>' +
+          '<span class="chip ' + label[1] + '" title="Puntuación ' + t.score + ' de 100">' + label[0] + '</span></div>' +
+        (seasonal ? '<div><span class="badge season">De temporada</span></div>' : '') +
+        (where ? '<div class="bird-where">' + where + '</div>' : '') +
+        '<details class="bird-more"><summary>Más</summary>' +
+          more.map(function (m) { return '<p>' + m + '</p>'; }).join('') +
+          '<p class="bird-extract">' + (w ? esc(w.extract) : '') + '</p>' +
+          '<p class="bird-links">' +
+            '<a href="https://ebird.org/species/' + encodeURIComponent(t.code) + '/' + encodeURIComponent(region) + '" target="_blank" rel="noopener">Ficha en eBird</a>' +
+            '<a href="https://ebird.org/map/' + encodeURIComponent(t.code) + '" target="_blank" rel="noopener">Mapa</a>' +
+            '<a class="wiki-link" href="' + (w && w.url ? esc(w.url) : '#') + '" target="_blank" rel="noopener"' + (w && w.url ? '' : ' hidden') + '>Wikipedia</a>' +
+          '</p>' +
+        '</details>' +
       '</div></article>';
   }
 
@@ -755,20 +780,11 @@
       $('targets-more').hidden = true;
       return;
     }
-    var parts = [];
-    if (rec.mode === 'places') {
-      parts.push('avistamientos de los últimos ' + state.all.window + ' días en España (cuadrícula de unos 10 km) hasta el ' +
-        fmtDate(state.all.updated) + ', distancias desde ' + rec.origin.label);
-      if (rec.season) parts.push('frecuencia de ' + MONTHS_ES_LONG[rec.season.month - 1] + ' por provincia en los últimos ' + rec.season.years + ' años');
-    } else if (state.all) {
-      parts.push('elige una zona de España o usa tu ubicación para incluir los avistamientos recientes');
-    }
-    if (t) {
-      parts.push('especies en la mira de ' + (t.regionName || t.region) + ' en ' + monthsLabel(t.months) +
-        (t.checklists ? ' (' + nf(t.checklists) + ' listas)' : '') +
-        ', actualizado el ' + new Date(t.fetchedAt).toLocaleDateString('es-ES', { dateStyle: 'medium' }));
-    }
-    $('targets-meta').textContent = nf(rec.list.length) + ' especies que te faltan. Fuentes: ' + parts.join('; ') + '.';
+    var meta = nf(rec.list.length) + ' especies que te faltan ' +
+      (rec.mode === 'places' ? (state.origin ? 'cerca de ti' : 'cerca de ' + targetRegion()) : 'en tu zona');
+    var updated = rec.mode === 'places' ? state.all.updated : t && t.fetchedAt && t.fetchedAt.slice(0, 10);
+    if (updated) meta += ' · datos de eBird del ' + fmtDate(updated);
+    $('targets-meta').textContent = meta;
     var shown = rec.list.slice(0, state.targetsShown);
     $('targets').innerHTML = shown.length
       ? shown.map(birdCard).join('')

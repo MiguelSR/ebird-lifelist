@@ -113,6 +113,12 @@ The season term lets birds that are usually around this month show up even if no
 nearby in the last 30 days; the badge "De temporada" marks species at least 1.5× more frequent this
 month than over the whole year in their province.
 
+Cards are deliberately minimal: photo, Spanish name, a label instead of the number ("Muy fácil" ≥ 70,
+"Fácil" 40–69, "Posible"), one line with where to go ("📍 Humedal de Padul · a 35 km · vista hoy") and
+everything else (names, alternatives, seasonal and Targets numbers, Wikipedia text, links) inside a
+"Más" disclosure. If a place much closer (≥ 10 km nearer) is at least 70 % as good, it is recommended
+instead of the top one.
+
 So an easy species a bit further away beats a rarity seen once nearby, and the card says where to go
 ("Mejor opción: a 15 km, zona de <hotspot>: 3 lugares con citas…", linking to the hotspot), plus up to
 two alternatives at least 20 km apart. Distance is measured from your location ("📍 Usar mi
