@@ -37,9 +37,28 @@ TAXONOMY_URL = "https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv"
 WINDOW = 30          # days summarised
 REFRESH = 3          # most recent days re-fetched every run (late submissions)
 PAUSE = 0.25         # seconds between API calls, to be gentle with eBird
+BUDGET = 45 * 60     # seconds; after that, publish what we have (next run continues)
 TERMS = ("Derived from eBird data (ebird.org), Cornell Lab of Ornithology. Subject to the eBird Data "
          "Access Terms of Use: https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use/ "
          "- non-commercial use only.")
+
+
+def fetch(req, what, timeout=60, attempts=5):
+    """GET with retries: the eBird API is sometimes slow or answers 502/503."""
+    for attempt in range(attempts):
+        time.sleep(PAUSE if attempt == 0 else 15 * attempt)
+        started = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            retry = e.code in (429, 500, 502, 503, 504)
+            reason = f"HTTP {e.code}"
+        except (urllib.error.URLError, OSError) as e:  # timeouts, resets
+            retry, reason = True, f"{type(e).__name__} {getattr(e, 'reason', e)}"
+        print(f"retry {what}: {reason} after {time.monotonic() - started:.0f}s", file=sys.stderr, flush=True)
+        if not retry or attempt == attempts - 1:
+            raise RuntimeError(f"{reason} for {what}")
 
 
 class Client:
@@ -50,40 +69,22 @@ class Client:
         url = self.base + path
         if params:
             url += "?" + "&".join(f"{k}={v}" for k, v in params.items())
+        self.calls += 1
         req = urllib.request.Request(url, headers={"x-ebirdapitoken": self.key, "User-Agent": "ebird-lifelist"})
-        for attempt in range(4):
-            time.sleep(PAUSE if attempt == 0 else 10 * attempt)
-            self.calls += 1
-            started = time.monotonic()
-            try:
-                with urllib.request.urlopen(req, timeout=30) as r:
-                    return json.load(r)
-            except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503, 504) and attempt < 3:
-                    print(f"retry {path}: HTTP {e.code}", file=sys.stderr, flush=True)
-                    continue
-                raise RuntimeError(f"HTTP {e.code} for {path}") from None
-            except (urllib.error.URLError, OSError, ValueError) as e:  # timeouts, resets, bad JSON
-                reason = getattr(e, "reason", e)
-                print(f"retry {path}: {type(e).__name__} {reason} after {time.monotonic() - started:.0f}s",
-                      file=sys.stderr, flush=True)
-                if attempt < 3:
-                    continue
-                raise RuntimeError(f"{reason} for {path}") from None
+        return json.loads(fetch(req, path))
 
 
 def load_taxonomy(url):
     """speciesCode -> species-level code (subspecies groups/forms roll up via REPORT_AS)."""
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "ebird-lifelist"}), timeout=120) as r:
-        rows = csv.DictReader(io.TextIOWrapper(r, encoding="utf-8-sig"))
-        out = {}
-        for row in rows:
-            cat, code = row["CATEGORY"], row["SPECIES_CODE"]
-            if cat == "species":
-                out[code] = code
-            elif cat in ("issf", "form", "intergrade") and row.get("REPORT_AS"):
-                out[code] = row["REPORT_AS"]
-        return out
+    data = fetch(urllib.request.Request(url, headers={"User-Agent": "ebird-lifelist"}), "taxonomy", timeout=180)
+    out = {}
+    for row in csv.DictReader(io.StringIO(data.decode("utf-8-sig"))):
+        cat, code = row["CATEGORY"], row["SPECIES_CODE"]
+        if cat == "species":
+            out[code] = code
+        elif cat in ("issf", "form", "intergrade") and row.get("REPORT_AS"):
+            out[code] = row["REPORT_AS"]
+    return out
 
 
 def read_json(path, default):
@@ -108,8 +109,10 @@ def main():
     ap.add_argument("--api-base", default=API)
     ap.add_argument("--taxonomy-url", default=TAXONOMY_URL)
     ap.add_argument("--today", help="YYYY-MM-DD, for tests")
+    ap.add_argument("--budget", type=int, default=BUDGET, help="seconds before stopping new fetches")
     args = ap.parse_args()
 
+    deadline = time.monotonic() + args.budget
     key = os.environ.get("EBIRD_API_KEY")
     if not key:
         sys.exit("EBIRD_API_KEY is not set")
@@ -123,7 +126,7 @@ def main():
     refresh = set(window[:REFRESH])
 
     regions = read_json(os.path.join(args.state, "regions.json"), {})
-    index, failures = [], 0
+    index, failures, skipped = [], 0, 0
     for country in [c.strip() for c in args.countries.split(",") if c.strip()]:
         for reg in api.get(f"/ref/region/list/subnational2/{country}", {"fmt": "json"}):
             code = reg["code"]
@@ -138,6 +141,9 @@ def main():
             for day in window:
                 iso = day.isoformat()
                 if iso in days and day not in refresh:
+                    continue
+                if time.monotonic() > deadline:
+                    skipped += 1
                     continue
                 try:
                     obs = api.get(f"/data/obs/{code}/historic/{day.year}/{day.month}/{day.day}",
@@ -164,7 +170,8 @@ def main():
     write_json(os.path.join(args.out, "recent", "index.json"), {
         "updated": today.isoformat(), "window": WINDOW, "regions": index, "terms": TERMS,
     })
-    print(f"{len(index)} regions, {api.calls} API calls, {failures} failed days")
+    print(f"{len(index)} regions, {api.calls} API calls, {failures} failed days, "
+          f"{skipped} days left for the next run (time budget)")
     if failures > len(index) * WINDOW // 2:
         sys.exit("too many failures")
 

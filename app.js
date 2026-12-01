@@ -491,6 +491,8 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (targetRegion() !== region) return; // the user moved on meanwhile
+        if (d && !d.daysCovered) d = null; // province not filled in yet by the daily job
+        if (d) d.window = d.daysCovered; // days actually summarised (the first runs may be partial)
         state.recent = d ? Object.assign(d, { fetchedAt: new Date().toISOString() }) : null;
         if (d) save(RECENT_KEY, state.recent); else remove(RECENT_KEY);
         render();
