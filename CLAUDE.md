@@ -47,6 +47,7 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   most-reported public hotspot, as `recent/grid.json` on the force-pushed `data` branch. Never publish coordinates or
   private locations (terms + privacy). eBird returns 429 around 1 call/s; PAUSE starts at 1.5 s and grows 1.5× per 429 (max 10 s).
   App: per species, best cell by ease (cell + 8 neighbours) × exp(-km/travelRadius); alternatives ≥ 20 km apart.
+  Score = 0.6 × grid + 0.4 × season (season = best province by this month's frequency × closeness to its bbox centre).
   Owner chose all of Spain and not tying recommendations to eBird regions. Never run the job locally with the real key.
 - **Seasonal frequency** (owner: 2 years, every day): `scripts/fetch_seasonal.py` + `.github/workflows/seasonal.yml`,
   historic endpoint per province-day, ~35k calls, resumable 3.5 h chunks every 6 h (state in Actions cache,

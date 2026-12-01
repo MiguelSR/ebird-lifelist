@@ -17,6 +17,7 @@
   var LIFELIST_PATH = '/lifelist?r=world&time=life&fmt=csv';
   var RECENT_KEY = 'ebird-lifelist:grid';
   var ORIGIN_KEY = 'ebird-lifelist:origin';
+  var SEASON_KEY = 'ebird-lifelist:season';
   // Derived daily "recently seen" files built by .github/workflows/recent.yml
   // (data branch). Locally, test/fake_ebird.py serves the test output.
   var RECENT_BASE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
@@ -28,6 +29,7 @@
 
   var MONTHS_EN = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   var MONTHS_ES_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  var MONTHS_ES_LONG = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   var EXOTIC = {
     N: ['Naturalizada', 'Especie exótica naturalizada'],
     P: ['Provisional', 'Especie exótica de estatus provisional'],
@@ -205,6 +207,7 @@
     wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
     all: load(RECENT_KEY), // grid.json from the daily job (see scripts/fetch_grid.py) + fetchedAt
     origin: load(ORIGIN_KEY), // {lat, lng} from geolocation (rounded), only in this browser
+    season: load(SEASON_KEY), // seasonal-MM.json of the current month (scripts/fetch_seasonal.py) + fetchedAt
     targetsShown: 24,
     query: ''
   };
@@ -253,6 +256,7 @@
     if (state.data) miss = state.data.species.some(function (s) { return !(s.sci in state.es); });
     if (state.targets) miss = miss || state.targets.species.some(function (t) { return !(t.code in state.taxo); });
     if (state.all) miss = miss || Object.keys(state.all.species).some(function (c) { return !(c in state.taxo); });
+    if (state.season) miss = miss || Object.keys(state.season.species).some(function (c) { return !(c in state.taxo); });
     return miss;
   }
   var taxoIndex = null; // in-memory {bySci, byCode, col} once downloaded
@@ -263,7 +267,10 @@
       var r = t.byCode[x.code];
       state.taxo[x.code] = r ? [r[t.sci], r[t.com], x.en, r[t.fam]] : ['', '', x.en, ''];
     });
-    if (state.all) Object.keys(state.all.species).forEach(function (c) {
+    var extra = [];
+    if (state.all) extra = extra.concat(Object.keys(state.all.species));
+    if (state.season) extra = extra.concat(Object.keys(state.season.species));
+    extra.forEach(function (c) {
       if (c in state.taxo) return;
       var r = t.byCode[c];
       state.taxo[c] = r ? [r[t.sci], r[t.com], '', r[t.fam]] : ['', '', '', ''];
@@ -478,6 +485,21 @@
       })
       .catch(function () { /* recommendations still work from Targets alone */ });
   }
+  /** Monthly frequency per province for the current month (cached for 12 h). */
+  function loadSeason(force) {
+    var month = new Date().getMonth() + 1, c = state.season;
+    if (!force && c && c.month === month && Date.now() - new Date(c.fetchedAt) < 12 * 3600e3) return Promise.resolve();
+    return fetch(RECENT_BASE + 'seasonal-' + (month < 10 ? '0' : '') + month + '.json')
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) {
+        d.fetchedAt = new Date().toISOString();
+        state.season = d;
+        save(SEASON_KEY, d);
+        render();
+        ensureTaxonomy();
+      })
+      .catch(function () { /* not published yet: the score uses the grid only */ });
+  }
   function boxContains(b, lat, lng) {
     return b && lat >= b.minY && lat <= b.maxY && lng >= b.minX && lng <= b.maxX;
   }
@@ -545,30 +567,46 @@
     return set;
   }
   /**
-   * Rank the species you still need by the best place to go for each, using the
-   * daily ~10 km grid of recent sightings (grid.json):
-   *   ease(cell)      = (1 − e^(−locations/3)) × e^(−days since latest/15), counting the
-   *                     cell and its 8 neighbours (~30 × 30 km) to smooth out small cells
-   *   closeness(cell) = e^(−km to the cell centre / travel radius)
-   *   score           = max over cells of ease × closeness, scaled to 0–100
-   * Targets (eBird "Target species", via the bookmarklet) only adds the
-   * historical frequency to the card and breaks ties. Without grid data it
-   * falls back to the Targets score.
+   * Rank the species you still need by the best place to go for each. Two signals:
+   *
+   * Recent grid (grid.json, last 30 days, ~10 km cells):
+   *   ease(cell)  = (1 − e^(−locations/3)) × e^(−days since latest/15), counting the
+   *                 cell and its 8 neighbours (~30 × 30 km) to smooth out small cells
+   *   grid        = max over cells of ease × e^(−km to cell / travel radius)
+   * Season (seasonal-MM.json, this calendar month over the last 2 years, per province):
+   *   f(province) = share of the month's days with reports in the province
+   *   season      = max over provinces of f × e^(−km to province centre / travel radius)
+   *
+   *   score = 0.6 × grid + 0.4 × season (or whichever is available), scaled to 0–100
+   *
+   * Targets (eBird "Target species", via the bookmarklet) only adds its historical
+   * frequency to the card and breaks ties. With neither dataset it falls back to
+   * the Targets score.
    */
   function recommendations() {
-    var G = state.all, O = G && G.cell && originPoint();
+    var G = state.all && state.all.cell ? state.all : null;
+    var S = state.season && state.season.month === new Date().getMonth() + 1 ? state.season : null;
+    var O = G && originPoint();
     var targets = {};
     if (state.targets) state.targets.species.forEach(function (t) { targets[t.code] = t; });
-    if (!G || !O) {
-      return { list: state.targets ? state.targets.species.slice() : [], mode: 'targets' };
-    }
+    if (!O) return { list: state.targets ? state.targets.species.slice() : [], mode: 'targets' };
+
     var travel = state.prefs.travelKm || 50, seen = lifeSciSet(), list = [], cell = G.cell;
-    Object.keys(G.species).forEach(function (code) {
-      var tx = state.taxo[code];
-      if (!tx || !tx[0] || seen[tx[0]]) return; // name unknown yet, or already in the life list
+    var close = function (d) { return Math.exp(-d / travel); };
+    // Province centres and names, for the seasonal signal.
+    var provinces = {};
+    G.regions.forEach(function (r) {
+      if (!r.bounds) return;
+      var lat = (r.bounds.minY + r.bounds.maxY) / 2, lng = (r.bounds.minX + r.bounds.maxX) / 2;
+      provinces[r.code] = { code: r.code, name: r.name, lat: lat, lng: lng, km: km(lat - O.lat, lng - O.lng, O.lat) };
+    });
+
+    function gridPlaces(code) {
+      var entries = G.species[code];
+      if (!entries || !entries.length) return null;
       var byKey = {};
-      G.species[code].forEach(function (e) { byKey[e[0] + ',' + e[1]] = e; });
-      var places = G.species[code].map(function (e) {
+      entries.forEach(function (e) { byKey[e[0] + ',' + e[1]] = e; });
+      var places = entries.map(function (e) {
         var locs = 0, age = Infinity;
         for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
           var n = byKey[(e[0] + di) + ',' + (e[1] + dj)];
@@ -577,9 +615,8 @@
         var lat = (e[0] + 0.5) * cell, lng = (e[1] + 0.5) * cell;
         var d = km(lat - O.lat, lng - O.lng, O.lat);
         var ease = (1 - Math.exp(-locs / 3)) * Math.exp(-age / 15);
-        return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: e[3], ease: ease, value: ease * Math.exp(-d / travel) };
+        return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: e[3], ease: ease, value: ease * close(d) };
       });
-      if (!places.length) return;
       places.sort(function (a, b) { return b.value - a.value; });
       // Alternatives: the best places at least 20 km away from the ones already chosen.
       var chosen = [places[0]];
@@ -587,14 +624,38 @@
         var p = places[k];
         if (chosen.every(function (c) { return km(p.lat - c.lat, p.lng - c.lng, p.lat) >= 20; })) chosen.push(p);
       }
-      places = chosen;
+      return chosen;
+    }
+    function seasonBest(code) {
+      var entries = S && S.species[code], best = null;
+      if (!entries) return null;
+      entries.forEach(function (e) {
+        var prov = provinces[S.regions[e[0]]], cov = S.covered[e[0]];
+        if (!prov || !cov[0]) return;
+        var f = e[1] / cov[0], fYear = cov[1] ? e[2] / cov[1] : 0;
+        var v = f * close(prov.km);
+        if (!best || v > best.value) best = { province: prov, f: f, fYear: fYear, ratio: fYear ? f / fYear : 0, value: v };
+      });
+      return best;
+    }
+
+    var codes = {};
+    Object.keys(G.species).forEach(function (c) { codes[c] = 1; });
+    if (S) Object.keys(S.species).forEach(function (c) { codes[c] = 1; });
+    Object.keys(codes).forEach(function (code) {
+      var tx = state.taxo[code];
+      if (!tx || !tx[0] || seen[tx[0]]) return; // name unknown yet, or already in the life list
+      var places = gridPlaces(code), season = seasonBest(code);
+      var g = places ? places[0].value : 0, sv = season ? season.value : 0;
+      var raw = S ? 0.6 * g + 0.4 * sv : g;
+      if (raw <= 0) return;
       var t = targets[code] || {};
-      list.push({ code: code, en: t.en || tx[2] || '', fNow: t.fNow, seasonal: t.seasonal, raw: places[0].value, places: places });
+      list.push({ code: code, en: t.en || tx[2] || '', fNow: t.fNow, seasonal: t.seasonal, raw: raw, places: places, season: season });
     });
     var max = list.reduce(function (a, it) { return Math.max(a, it.raw); }, 0) || 1;
     list.forEach(function (it) { it.score = Math.max(1, Math.round(100 * it.raw / max)); });
     list.sort(function (a, b) { return b.score - a.score || (b.fNow || 0) - (a.fNow || 0) || b.raw - a.raw; });
-    return { list: list, mode: 'places', origin: O };
+    return { list: list, mode: 'places', origin: O, season: S };
   }
 
   function fmtKm(d) {
@@ -624,9 +685,12 @@
     var sci = tx[0] || '', es = tx[1] || '', en = t.en || tx[2] || '';
     var name = (state.prefs.esNames && es) || en || es || t.code;
     var bestReg = t.places && state.all.regions && regionForPoint(state.all.regions, t.places[0].lat, t.places[0].lng);
-    var region = bestReg ? bestReg.code : targetRegion();
+    var region = bestReg ? bestReg.code : t.season ? t.season.province.code : targetRegion();
     var badges = '';
-    if (t.seasonal >= 1.5) badges += ' <span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>';
+    if (t.season && t.season.ratio >= 1.5 && t.season.f >= 0.05) {
+      badges += ' <span class="badge season" title="En ' + esc(t.season.province.name) + ' se cita ' +
+        t.season.ratio.toFixed(1).replace('.', ',') + ' veces más en ' + MONTHS_ES_LONG[new Date().getMonth()] + ' que de media">De temporada</span>';
+    } else if (t.seasonal >= 1.5) badges += ' <span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>';
     var w = state.wiki[sci];
     var photo = w && w.img
       ? '<div class="bird-photo"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
@@ -647,6 +711,11 @@
           return placeName(p, false) + ' (' + p.areaLocs + (p.areaLocs === 1 ? ' lugar' : ' lugares') + ')';
         }).join(' · ') + '</div>';
       }
+    }
+    if (t.season) {
+      stats += '<div class="freq"><div class="freq-bar"><span style="width:' + Math.round(100 * t.season.f) + '%"></span></div>' +
+        '<div class="freq-text">Época: en ' + esc(t.season.province.name) + ' se cita el <strong>' + fmtPct(100 * t.season.f) +
+        '</strong> de los días de ' + MONTHS_ES_LONG[new Date().getMonth()] + ' (últimos ' + state.season.years + ' años)</div></div>';
     }
     return '<article class="bird card" data-sci="' + esc(sci) + '">' + photo +
       '<div class="bird-body">' +
@@ -690,6 +759,7 @@
     if (rec.mode === 'places') {
       parts.push('avistamientos de los últimos ' + state.all.window + ' días en España (cuadrícula de unos 10 km) hasta el ' +
         fmtDate(state.all.updated) + ', distancias desde ' + rec.origin.label);
+      if (rec.season) parts.push('frecuencia de ' + MONTHS_ES_LONG[rec.season.month - 1] + ' por provincia en los últimos ' + rec.season.years + ' años');
     } else if (state.all) {
       parts.push('elige una zona de España o usa tu ubicación para incluir los avistamientos recientes');
     }
@@ -1045,8 +1115,8 @@
     });
     $('clear').addEventListener('click', function () {
       if (!confirm('¿Borrar la lista guardada en este navegador? (No afecta a eBird.)')) return;
-      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY, RECENT_KEY, ORIGIN_KEY].forEach(remove);
-      state.data = null; state.es = {}; state.targets = null; state.taxo = {}; state.wiki = {}; state.all = null; state.origin = null;
+      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY, RECENT_KEY, ORIGIN_KEY, SEASON_KEY].forEach(remove);
+      state.data = null; state.es = {}; state.targets = null; state.taxo = {}; state.wiki = {}; state.all = null; state.origin = null; state.season = null;
       showStatus('Datos borrados de este navegador.', 'ok');
       render();
     });
@@ -1057,6 +1127,7 @@
     ensureTaxonomy();
     ['ebird-lifelist:recent', 'ebird-lifelist:recent-all'].forEach(remove); // older data formats
     loadAll(false);
+    loadSeason(false);
     connectToBookmarklet();
   }
 

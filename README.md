@@ -102,10 +102,16 @@ Recommendations are not tied to eBird regions. For every species not in your lif
 grid cell where it was reported:
 
 ```
-ease(cell)      = (1 − e^(−locations/3)) × e^(−days since latest/15)   (cell + 8 neighbours, ~30 km)
-closeness(cell) = e^(−km to the cell centre / travel radius)            radius: 25 / 50 / 100 / 200 km
-score           = max over cells of ease × closeness  → scaled to 0–100
+grid   = max over cells of (1 − e^(−locations/3)) × e^(−days since latest/15) × e^(−km / radius)
+         (locations counted over the cell + 8 neighbours, ~30 km; radius 25 / 50 / 100 / 200 km)
+season = max over provinces of (share of this month's days with reports, last 2 years)
+         × e^(−km to the province centre / radius)
+score  = 0.6 × grid + 0.4 × season  (grid alone until seasonal data exists) → scaled to 0–100
 ```
+
+The season term lets birds that are usually around this month show up even if nobody reported them
+nearby in the last 30 days; the badge "De temporada" marks species at least 1.5× more frequent this
+month than over the whole year in their province.
 
 So an easy species a bit further away beats a rarity seen once nearby, and the card says where to go
 ("Mejor opción: a 15 km, zona de <hotspot>: 3 lugares con citas…", linking to the hotspot), plus up to
