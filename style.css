@@ -128,3 +128,38 @@ a { color: var(--accent); }
 .copy-row input { flex: 1; min-width: 0; font: .8rem ui-monospace, monospace; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 code { font-size: .9em; background: var(--badge); padding: 1px 5px; border-radius: 4px; }
 .foot { font-size: .85rem; padding-bottom: 32px; }
+
+/* ---- recommendations ---- */
+.small { font-size: .85rem; }
+.center { text-align: center; }
+.targets-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.targets-form label { font-weight: 600; }
+.targets-form input {
+  flex: 1 1 220px; min-width: 0; font: inherit; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+}
+.targets-form p { flex-basis: 100%; margin: 0; }
+.bird-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.bird { margin: 0; padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.bird-photo { aspect-ratio: 4 / 3; background: var(--badge); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.bird-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bird-photo.empty span { font-size: 3rem; opacity: .35; }
+.bird-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.bird-top { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.bird-top h3 { margin: 0; font-size: 1.05rem; line-height: 1.25; }
+.score {
+  flex: none; min-width: 2.4rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+  padding: 3px 8px; border-radius: 99px; background: var(--accent); color: var(--accent-text);
+}
+.bird-sci { font-size: .85rem; color: var(--muted); }
+.freq-bar { height: 6px; border-radius: 99px; background: var(--badge); overflow: hidden; }
+.freq-bar span { display: block; height: 100%; background: var(--bar); border-radius: 99px; }
+.freq-text { font-size: .85rem; margin-top: 4px; }
+.badge.season { background: var(--info); color: var(--text); }
+.bird-extract {
+  margin: 2px 0 0; font-size: .88rem; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.bird-extract:empty { display: none; }
+.bird-links { margin-top: auto; padding-top: 6px; display: flex; gap: 14px; flex-wrap: wrap; font-size: .88rem; }
+.how { margin: 16px 0; }

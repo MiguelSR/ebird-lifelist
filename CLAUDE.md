@@ -21,13 +21,25 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   `/lifelist?r=world&time=life&fmt=csv` (same origin, cookies; 302 to secure.birds.cornell.edu login
   when logged out) and hands the CSV to the app via `postMessage`. ebird.org sends no CSP and no COOP
   header, so bookmarklets run and `window.opener` survives.
-  - Protocol: bookmarklet opens the app (`#from-ebird`) synchronously, app pings
-    `{type:'ebird-lifelist:ready'}` to `window.opener` every 500 ms, bookmarklet replies
-    `{type:'ebird-lifelist:csv', csv}` with `targetOrigin` = app origin and checks `e.origin` +
-    `e.source`. App accepts only `https://ebird.org` (plus localhost origins when itself on localhost)
+  - Protocol: bookmarklet opens the app (`#from-ebird`) synchronously, app pings `ready` to
+    `window.opener` every 500 ms (v2 below), bookmarklet replies with `targetOrigin` = app origin and
+    checks `e.origin` + `e.source`. App accepts only `https://ebird.org` (plus localhost origins when itself on localhost)
     and only from `window.opener`.
   - `bookmarklet.js` holds the readable source; the page builds the `javascript:` URL from it with its
     own URL baked in (`location.origin + location.pathname`).
+- **Bookmarklet v2 = generic session fetch proxy**: app posts `{type:'ebird-lifelist:ready'|'ebird-lifelist:request', batch, paths}`;
+  bookmarklet fetches allow-listed paths (`/lifelist?`, `/targets?`) and replies `{type:'ebird-lifelist:response', batch, results}`,
+  keeps listening 30 min. New features should only need app changes. App still accepts v1 `{type:'ebird-lifelist:csv'}`.
+- **Recommendations** ("Próximas especies"): from ebird.org/targets (session, HTML): `#targets-results`,
+  `h3#native-and-naturalized` → its `section` → `li` with `[data-species-code]` and `.ResultsStats-stats[title="53,56501% frequency"]`;
+  "Basado en N listas completas". `byr/eyr` are ignored (always all years); `bmo=12&emo=1` wraps. Score =
+  f_now × (1 + 0.3·clamp(log2(f_now/f_year),0,2)) scaled 0–100; f_now = this+next month, f_year = whole year.
+  Photos/text: Wikipedia REST summary by scientific name (es, then en). Granada province = `ES-AN-GD`.
+- **Not available without an API key** (owner decided: no key, session only): recent observations near a point
+  (`/ws2.0/...` → 403 even logged in); `/region/...` pages sit behind an anti-bot challenge — do not bypass it.
+- **eBird terms** (read 2026-12-01): non-commercial websites OK; keys personal, never shared; no publishing eBird
+  data "in original format" on a website (derived data only, same terms, attribution); encrypting doesn't change that.
+  Hence no daily snapshot on Pages. A backend using the owner's key server-side was discussed as a possible later option.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).
 - **Spanish names**: `api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es` works without key and
@@ -40,8 +52,8 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
 
 - `index.html`, `style.css`, `app.js` — the app (CSV parsing, rendering, storage, postMessage receiver).
 - `bookmarklet.js` — bookmarklet source + `EbirdBookmarklet.build(appUrl, ebirdOrigin?)`.
-- `test/fake_ebird.py`, `test/fake-ebird.html`, `test/sample-lifelist.csv` — local fake ebird.org to
-  test the bookmarklet end to end (`.claude/launch.json` starts app on :8000 and fake eBird on :8001).
+- `test/fake_ebird.py`, `test/fake-ebird.html`, `test/sample-lifelist.csv` — local fake ebird.org (life list +
+  synthetic Targets page; never commit real eBird pages) to test the bookmarklet end to end (`.claude/launch.json` starts app on :8000 and fake eBird on :8001).
   The in-app browser pane doesn't open popups; test the bookmarklet in a real/headless Chrome.
 
 ## Life list CSV format

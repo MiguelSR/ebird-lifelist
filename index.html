@@ -44,7 +44,7 @@
         </div>
       </div>
 
-      <div class="controls card">
+      <div id="list-controls" class="controls card">
         <input id="search" type="search" placeholder="Buscar especie, lugar…" autocomplete="off">
         <select id="region" aria-label="Región"></select>
         <select id="sort" aria-label="Orden">
@@ -60,6 +60,7 @@
       <div class="tabs" role="tablist">
         <button type="button" role="tab" data-view="list" aria-selected="true">Especies</button>
         <button type="button" role="tab" data-view="timeline" aria-selected="false">Por fecha</button>
+        <button type="button" role="tab" data-view="targets" aria-selected="false">Próximas especies</button>
       </div>
 
       <section id="view-list">
@@ -70,6 +71,31 @@
       <section id="view-timeline" hidden>
         <p class="muted">Especies nuevas por mes (respeta la región y la búsqueda).</p>
         <div id="timeline"></div>
+      </section>
+
+      <section id="view-targets" hidden>
+        <form id="targets-form" class="card targets-form">
+          <label for="target-region">Zona</label>
+          <input id="target-region" list="region-codes" autocomplete="off" spellcheck="false"
+                 placeholder="ES-AN-GD o enlace de ebird.org/targets">
+          <datalist id="region-codes"></datalist>
+          <button type="submit" class="btn">Actualizar desde eBird</button>
+          <p class="muted small">Código de región de eBird: país (<code>ES</code>), comunidad (<code>ES-AN</code>) o provincia
+            (<code>ES-AN-GD</code> es Granada). Si no lo sabes, busca tu zona en
+            <a href="https://ebird.org/targets" target="_blank" rel="noopener">ebird.org/targets</a> y pega aquí el enlace.
+            Se actualiza con la pestaña de eBird abierta tras pulsar el marcador.</p>
+        </form>
+        <p id="targets-meta" class="muted"></p>
+        <div id="targets" class="bird-grid"></div>
+        <p class="center"><button id="targets-more" type="button" class="btn ghost" hidden>Mostrar más</button></p>
+        <details class="muted small how">
+          <summary>¿Cómo se calcula la puntuación?</summary>
+          <p>Sale de la página «Especies en la mira» de eBird, con tu sesión: las especies que aún no tienes y el porcentaje de
+            listas completas de la zona en las que aparecen este mes y el siguiente (todos los años). La puntuación es esa
+            frecuencia, con un extra de hasta un 60 % para las especies que ahora son bastante más frecuentes que en el resto del
+            año (de paso o de temporada), escalada de 0 a 100. No incluye especies exóticas ni híbridos.
+            Fotos y textos: Wikipedia. Datos: <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a>.</p>
+        </details>
       </section>
 
       <div class="card actions">

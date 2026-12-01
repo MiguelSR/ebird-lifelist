@@ -11,6 +11,10 @@
   var ES_KEY = 'ebird-lifelist:es-names';
   var PREFS_KEY = 'ebird-lifelist:prefs';
   var THEME_KEY = 'ebird-lifelist:theme';
+  var TARGETS_KEY = 'ebird-lifelist:targets';
+  var TAXO_KEY = 'ebird-lifelist:taxo';
+  var WIKI_KEY = 'ebird-lifelist:wiki';
+  var LIFELIST_PATH = '/lifelist?r=world&time=life&fmt=csv';
   var EBIRD_ORIGIN = 'https://ebird.org';
   // Public, keyless, CORS-enabled at the time of writing (see README).
   var TAXONOMY_URL = 'https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es';
@@ -188,7 +192,11 @@
   var state = {
     data: null, // {kind, source, importedAt, species}
     es: load(ES_KEY) || {},
-    prefs: Object.assign({ sort: 'newest', region: '', esNames: true, showAll: false, view: 'list' }, load(PREFS_KEY) || {}),
+    prefs: Object.assign({ sort: 'newest', region: '', esNames: true, showAll: false, view: 'list', targetRegion: '' }, load(PREFS_KEY) || {}),
+    targets: load(TARGETS_KEY), // see importTargets()
+    taxo: load(TAXO_KEY) || {}, // speciesCode -> [sci, spanish, english, familySci]
+    wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
+    targetsShown: 24,
     query: ''
   };
 
@@ -219,38 +227,277 @@
     if (save(STORE_KEY, state.data)) showStatus(okMsg, 'ok');
     else showStatus('Lista cargada, pero no se ha podido guardar en este navegador (almacenamiento lleno o bloqueado).', 'warn');
     render();
-    maybeLoadSpanish();
+    ensureTaxonomy();
   }
 
-  // ---------------------------------------------------------------- Spanish names
-  var esLoading = false;
+  // ---------------------------------------------------------------- taxonomy
+  // The life list CSV only has English names and the Targets page only species
+  // codes + names, so the public eBird taxonomy (Spanish locale) fills in
+  // Spanish names, scientific names and families. It is ~2.7 MB, so only the
+  // entries we need are cached in localStorage.
+  var taxoLoading = null;
   function displayName(s) {
     return (state.prefs.esNames && state.es[s.sci]) || s.common;
   }
-  function maybeLoadSpanish() {
-    if (!state.prefs.esNames || !state.data || esLoading) return;
-    var missing = state.data.species.some(function (s) { return !(s.sci in state.es); });
-    if (!missing) return;
-    esLoading = true;
-    showStatus('Descargando nombres en español de eBird (unos 2,7 MB, solo la primera vez)…', 'info');
-    fetch(TAXONOMY_URL)
+  function taxoMissing() {
+    var miss = false;
+    if (state.data) miss = state.data.species.some(function (s) { return !(s.sci in state.es); });
+    if (state.targets) miss = miss || state.targets.species.some(function (t) { return !(t.code in state.taxo); });
+    return miss;
+  }
+  var taxoIndex = null; // in-memory {bySci, byCode, col} once downloaded
+  function applyTaxonomy() {
+    var t = taxoIndex;
+    if (state.data) state.data.species.forEach(function (s) { state.es[s.sci] = t.bySci[s.sci] || ''; });
+    if (state.targets) state.targets.species.forEach(function (x) {
+      var r = t.byCode[x.code];
+      state.taxo[x.code] = r ? [r[t.sci], r[t.com], x.en, r[t.fam]] : ['', '', x.en, ''];
+    });
+    save(ES_KEY, state.es);
+    save(TAXO_KEY, state.taxo);
+    render();
+  }
+  function ensureTaxonomy() {
+    if (!taxoMissing()) return;
+    if (taxoIndex) { applyTaxonomy(); return; }
+    if (taxoLoading) return; // applyTaxonomy() runs when it finishes and covers new data too
+    showStatus('Descargando la taxonomía de eBird en español (unos 2,7 MB)…', 'info');
+    taxoLoading = fetch(TAXONOMY_URL)
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
       .then(function (text) {
         var rows = parseCSV(text);
         var col = headerIndex(rows[0]);
-        var iSci = col('SCIENTIFIC_NAME'), iCom = col('COMMON_NAME');
-        var all = {};
-        for (var i = 1; i < rows.length; i++) all[rows[i][iSci]] = rows[i][iCom];
-        // Only keep the names we need: the full table is too big for localStorage.
-        state.data.species.forEach(function (s) { state.es[s.sci] = all[s.sci] || ''; });
-        save(ES_KEY, state.es);
-        showStatus('');
-        render();
+        var t = { sci: col('SCIENTIFIC_NAME'), com: col('COMMON_NAME'), fam: col('FAMILY_SCI_NAME'), bySci: {}, byCode: {} };
+        var iCode = col('SPECIES_CODE');
+        for (var i = 1; i < rows.length; i++) { t.bySci[rows[i][t.sci]] = rows[i][t.com]; t.byCode[rows[i][iCode]] = rows[i]; }
+        taxoIndex = t;
+        if (/taxonomía/.test($('status').textContent)) showStatus('');
+        applyTaxonomy();
       })
       .catch(function (err) {
-        showStatus('No se pudieron cargar los nombres en español (' + err.message + '). Se muestran en inglés.', 'warn');
+        showStatus('No se pudo cargar la taxonomía en español (' + err.message + '). Se muestran los nombres en inglés.', 'warn');
       })
-      .then(function () { esLoading = false; });
+      .then(function () { taxoLoading = null; });
+  }
+
+  // ---------------------------------------------------------------- targets (recommendations)
+  /** Months used for "now": this month and the next (eBird wraps Dec→Jan). */
+  function seasonWindow() {
+    var m = new Date().getMonth() + 1;
+    return [m, m % 12 + 1];
+  }
+  function targetsPaths(region) {
+    var w = seasonWindow(), r = encodeURIComponent(region);
+    return [
+      '/targets?r1=' + r + '&bmo=' + w[0] + '&emo=' + w[1] + '&r2=world&t2=life',
+      '/targets?r1=' + r + '&bmo=1&emo=12&r2=world&t2=life'
+    ];
+  }
+  /** Accept a region code (ES, ES-AN, ES-AN-GD, L123) or a pasted Targets URL. */
+  function normalizeRegion(v) {
+    v = (v || '').trim();
+    var m = /[?&]r1=([^&#\s]+)/.exec(v);
+    if (m) v = decodeURIComponent(m[1]);
+    if (/^L\d+$/i.test(v)) return 'L' + v.slice(1);
+    v = v.toUpperCase();
+    return /^[A-Z]{2}(-[A-Z0-9]{1,4}){0,2}$/.test(v) ? v : '';
+  }
+  /** Default region: the state/province where most life list species were first seen. */
+  function defaultRegion() {
+    if (!state.data) return '';
+    var c = {};
+    state.data.species.forEach(function (s) { if (s.region) c[s.region] = (c[s.region] || 0) + 1; });
+    return Object.keys(c).sort(function (a, b) { return c[b] - c[a]; })[0] || '';
+  }
+  function targetRegion() {
+    return state.prefs.targetRegion || (state.targets && state.targets.region) || defaultRegion();
+  }
+
+  function parsePercent(s) {
+    var m = /(\d+(?:[.,]\d+)?)\s*%/.exec(s || '');
+    return m ? parseFloat(m[1].replace(',', '.')) : 0;
+  }
+  /**
+   * Parse an ebird.org/targets HTML page (fetched with the user's session).
+   * Only "native-and-naturalized" species are kept (no exotics, hybrids).
+   */
+  function parseTargetsHTML(html) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var res = doc.getElementById('targets-results');
+    if (!res) throw new Error('No se pudo leer la página «Especies en la mira» de eBird (¿ha cambiado su formato?).');
+    var text = res.textContent.replace(/\s+/g, ' ');
+    var m = /(?:Basado en|Based on)\s+([\d.,  ]+)\s/i.exec(doc.body.textContent.replace(/\s+/g, ' '));
+    var checklists = m ? parseInt(m[1].replace(/\D/g, ''), 10) : null;
+    var name = /(?:observadas en|observed in)\s+(.+?)\s+(?:entre|en|between|in|durante|during)\s/i.exec(text);
+    var species = [];
+    var heading = res.querySelector('h3#native-and-naturalized');
+    var section = heading && heading.closest('section');
+    if (section) {
+      section.querySelectorAll('li').forEach(function (li) {
+        var a = li.querySelector('[data-species-code]');
+        if (!a) return;
+        var stats = li.querySelector('.ResultsStats-stats');
+        species.push({
+          code: a.getAttribute('data-species-code'),
+          en: a.textContent.trim(),
+          freq: parsePercent((stats && stats.getAttribute('title')) || li.textContent)
+        });
+      });
+    }
+    return { checklists: checklists, regionName: name ? name[1] : '', species: species };
+  }
+
+  /**
+   * Score (0–100): frequency now (share of complete checklists in this and next
+   * month, all years) boosted up to +60% for species that are much more frequent
+   * now than over the whole year (passage migrants, seasonal visitors).
+   */
+  function scoreTargets(now, year) {
+    var yearFreq = {};
+    year.species.forEach(function (s) { yearFreq[s.code] = s.freq; });
+    var list = now.species.filter(function (s) { return s.freq > 0; }).map(function (s) {
+      var fy = yearFreq[s.code] || 0;
+      var seasonal = fy > 0 ? s.freq / fy : 4;
+      var bonus = Math.min(2, Math.max(0, Math.log2(seasonal))) * 0.3;
+      return { code: s.code, en: s.en, fNow: s.freq, fYear: fy, seasonal: seasonal, raw: s.freq * (1 + bonus) };
+    });
+    var max = list.reduce(function (a, s) { return Math.max(a, s.raw); }, 0) || 1;
+    list.forEach(function (s) { s.score = Math.max(1, Math.round(100 * s.raw / max)); delete s.raw; });
+    list.sort(function (a, b) { return b.score - a.score || b.fNow - a.fNow; });
+    return list;
+  }
+
+  function importTargets(region, nowRes, yearRes) {
+    [nowRes, yearRes].forEach(function (r) {
+      if (!r || r.status === 'login') throw new Error('Tu sesión de eBird ha caducado. Inicia sesión en ebird.org y vuelve a pulsar el marcador.');
+      if (r.status !== 'ok') throw new Error('eBird no devolvió la página de especies en la mira (' + (r.http || r.error || r.status) + ').');
+    });
+    var now = parseTargetsHTML(nowRes.text), year = parseTargetsHTML(yearRes.text);
+    var w = seasonWindow();
+    state.targets = {
+      region: region,
+      regionName: now.regionName,
+      months: w,
+      checklists: now.checklists,
+      fetchedAt: new Date().toISOString(),
+      species: scoreTargets(now, year)
+    };
+    state.targetsShown = 24;
+    if (!save(TARGETS_KEY, state.targets)) showStatus('No se pudieron guardar las recomendaciones en este navegador.', 'warn');
+    render();
+    ensureTaxonomy();
+  }
+
+  // Wikipedia summaries (photo + short text), Spanish first, English fallback.
+  var wikiQueue = [], wikiActive = 0;
+  function wikiFetch(lang, sci) {
+    return fetch('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(sci.replace(/ /g, '_')))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || d.type === 'disambiguation' || !d.extract) return null;
+        return {
+          title: d.title, extract: d.extract, lang: lang,
+          img: d.thumbnail && d.thumbnail.source,
+          url: d.content_urls && d.content_urls.desktop && d.content_urls.desktop.page
+        };
+      });
+  }
+  function queueWiki(sci) {
+    if (!sci || sci in state.wiki || wikiQueue.indexOf(sci) !== -1) return;
+    wikiQueue.push(sci);
+    pumpWiki();
+  }
+  function pumpWiki() {
+    while (wikiActive < 4 && wikiQueue.length) {
+      var sci = wikiQueue.shift();
+      wikiActive++;
+      (function (sci) {
+        wikiFetch('es', sci)
+          .then(function (d) { return d || wikiFetch('en', sci); })
+          .catch(function () { return null; })
+          .then(function (d) {
+            wikiActive--;
+            state.wiki[sci] = d || 0;
+            save(WIKI_KEY, state.wiki);
+            fillWiki(sci);
+            pumpWiki();
+          });
+      })(sci);
+    }
+  }
+  function fillWiki(sci) {
+    var d = state.wiki[sci];
+    document.querySelectorAll('.bird[data-sci="' + CSS.escape(sci) + '"]').forEach(function (card) {
+      var photo = card.querySelector('.bird-photo');
+      if (d && d.img) {
+        photo.innerHTML = '<img loading="lazy" alt="" src="' + esc(d.img) + '">';
+        photo.classList.remove('empty');
+      }
+      var ex = card.querySelector('.bird-extract');
+      ex.textContent = d ? d.extract : '';
+      var wl = card.querySelector('.wiki-link');
+      if (d && d.url) { wl.href = d.url; wl.hidden = false; }
+    });
+  }
+
+  function fmtPct(n) {
+    return n.toLocaleString('es-ES', { maximumFractionDigits: n < 10 ? 1 : 0 }) + ' %';
+  }
+  function monthsLabel(w) {
+    return w[0] === w[1] ? MONTHS_ES_SHORT[w[0] - 1] : MONTHS_ES_SHORT[w[0] - 1] + '–' + MONTHS_ES_SHORT[w[1] - 1];
+  }
+
+  function birdCard(t) {
+    var tx = state.taxo[t.code] || [];
+    var sci = tx[0] || '', es = tx[1] || '', en = t.en;
+    var name = (state.prefs.esNames && es) || en;
+    var region = state.targets.region;
+    var season = t.seasonal >= 1.5
+      ? '<span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>'
+      : '';
+    var w = state.wiki[sci];
+    var photo = w && w.img
+      ? '<div class="bird-photo"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
+      : '<div class="bird-photo empty"><span>🐦</span></div>';
+    return '<article class="bird card" data-sci="' + esc(sci) + '">' + photo +
+      '<div class="bird-body">' +
+        '<div class="bird-top"><h3>' + esc(name) + '</h3>' +
+          '<span class="score" title="Puntuación (0–100)">' + t.score + '</span></div>' +
+        '<div class="bird-sci">' + (sci ? '<i>' + esc(sci) + '</i>' : '') + (name !== en ? ' · ' + esc(en) : '') +
+          (tx[3] ? ' · ' + esc(tx[3]) : '') + '</div>' +
+        '<div class="freq"><div class="freq-bar"><span style="width:' + Math.min(100, t.fNow) + '%"></span></div>' +
+          '<div class="freq-text">En el <strong>' + fmtPct(t.fNow) + '</strong> de las listas en ' + monthsLabel(state.targets.months) + ' ' + season + '</div></div>' +
+        '<p class="bird-extract">' + (w ? esc(w.extract) : '') + '</p>' +
+        '<div class="bird-links">' +
+          '<a href="https://ebird.org/species/' + encodeURIComponent(t.code) + '/' + encodeURIComponent(region) + '" target="_blank" rel="noopener">Ficha en eBird</a>' +
+          '<a href="https://ebird.org/map/' + encodeURIComponent(t.code) + '" target="_blank" rel="noopener">Mapa</a>' +
+          '<a class="wiki-link" href="' + (w && w.url ? esc(w.url) : '#') + '" target="_blank" rel="noopener"' + (w && w.url ? '' : ' hidden') + '>Wikipedia</a>' +
+        '</div>' +
+      '</div></article>';
+  }
+
+  function renderTargets() {
+    var input = $('target-region');
+    if (document.activeElement !== input) input.value = targetRegion();
+    var codes = {};
+    if (state.data) state.data.species.forEach(function (s) { if (s.region) { codes[s.region] = 1; codes[s.country] = 1; } });
+    $('region-codes').innerHTML = Object.keys(codes).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
+
+    var t = state.targets;
+    if (!t) {
+      $('targets-meta').textContent = '';
+      $('targets').innerHTML = '<p class="muted">Pulsa el marcador en ebird.org para traer las especies que te faltan en tu zona.</p>';
+      $('targets-more').hidden = true;
+      return;
+    }
+    var when = new Date(t.fetchedAt).toLocaleDateString('es-ES', { dateStyle: 'medium' });
+    $('targets-meta').textContent = nf(t.species.length) + ' especies que te faltan en ' + (t.regionName || t.region) +
+      (t.regionName ? ' (' + t.region + ')' : '') + ' en ' + monthsLabel(t.months) +
+      (t.checklists ? ', según ' + nf(t.checklists) + ' listas completas de todos los años' : '') + '. Actualizado el ' + when + '.';
+    var shown = t.species.slice(0, state.targetsShown);
+    $('targets').innerHTML = shown.length ? shown.map(birdCard).join('') : '<p class="muted">No hay especies que te falten en esta zona y época. ¡Enhorabuena!</p>';
+    $('targets-more').hidden = t.species.length <= state.targetsShown;
+    shown.forEach(function (s) { var tx = state.taxo[s.code]; if (tx && tx[0]) queueWiki(tx[0]); });
   }
 
   // ---------------------------------------------------------------- render
@@ -392,8 +639,12 @@
     tabs.forEach(function (t) { t.setAttribute('aria-selected', String(t.dataset.view === state.prefs.view)); });
     $('view-list').hidden = state.prefs.view !== 'list';
     $('view-timeline').hidden = state.prefs.view !== 'timeline';
+    $('view-targets').hidden = state.prefs.view !== 'targets';
+    $('list-controls').hidden = state.prefs.view === 'targets';
 
-    if (state.prefs.view === 'list') {
+    if (state.prefs.view === 'targets') {
+      renderTargets();
+    } else if (state.prefs.view === 'list') {
       var items = sorted(list);
       $('count-line').textContent = nf(items.length) + (items.length === 1 ? ' especie' : ' especies') +
         (state.prefs.region || state.query.trim() ? ' con este filtro' : '');
@@ -433,31 +684,94 @@
     try { return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(origin).hostname); } catch (_) { return false; }
   }
 
-  function listenToBookmarklet() {
-    var opener = window.opener;
-    if (!opener) return;
-    var received = false;
-    window.addEventListener('message', function (e) {
-      if (received || e.source !== opener || !trustedOrigin(e.origin)) return;
-      if (!e.data || e.data.type !== 'ebird-lifelist:csv' || typeof e.data.csv !== 'string') return;
-      received = true;
-      clearInterval(timer);
-      try {
-        importCSV(e.data.csv, 'eBird', 'Lista actualizada desde eBird.');
-      } catch (err) { showStatus(err.message, 'error'); }
-      if (location.hash === '#from-ebird') history.replaceState(null, '', location.pathname + location.search);
+  // ---------------------------------------------------------------- bookmarklet bridge
+  // The bookmarklet (running on ebird.org) fetches allow-listed ebird.org paths
+  // with the user's session and posts the responses back. See bookmarklet.js.
+  var bridge = { opener: window.opener, batch: 0, pending: {} };
+  function bridgeOpen() {
+    try { return !!bridge.opener && !bridge.opener.closed; } catch (_) { return false; }
+  }
+  /** Ask the eBird tab for `paths`. `ping` repeats the message until answered. */
+  function bridgeRequest(paths, ping) {
+    var batch = Date.now() + '-' + (++bridge.batch);
+    return new Promise(function (resolve, reject) {
+      var msg = { type: ping ? 'ebird-lifelist:ready' : 'ebird-lifelist:request', batch: batch, paths: paths };
+      var tries = 0, timer;
+      // The request holds no data, so any target origin is fine; the
+      // bookmarklet checks that it comes from this app's origin and window.
+      function send() {
+        tries++;
+        try { bridge.opener.postMessage(msg, '*'); } catch (_) { /* opener gone */ }
+        if (tries > 120 || !ping) { clearInterval(timer); }
+      }
+      bridge.pending[batch] = { paths: paths, resolve: function (r) { clearInterval(timer); clearTimeout(to); resolve(r); } };
+      var to = setTimeout(function () {
+        clearInterval(timer);
+        delete bridge.pending[batch];
+        reject(new Error('La pestaña de eBird no responde. Vuelve a pulsar el marcador en ebird.org.'));
+      }, 90000);
+      timer = setInterval(send, 500);
+      send();
     });
-    // The "ready" ping carries no data, so any target origin is fine; the
-    // bookmarklet checks that it comes from this app's origin and window.
-    var tries = 0;
-    function ping() {
-      tries++;
-      try { opener.postMessage({ type: 'ebird-lifelist:ready' }, '*'); } catch (_) { /* opener gone */ }
-      if (tries > 120) clearInterval(timer);
+  }
+  function onBridgeMessage(e) {
+    if (e.source !== bridge.opener || !trustedOrigin(e.origin) || !e.data) return;
+    var d = e.data, p;
+    if (d.type === 'ebird-lifelist:response' && (p = bridge.pending[d.batch]) && Array.isArray(d.results)) {
+      delete bridge.pending[d.batch];
+      p.resolve(d.results);
+    } else if (d.type === 'ebird-lifelist:csv' && typeof d.csv === 'string') {
+      // Bookmarklet from the first version: it only sends the life list.
+      Object.keys(bridge.pending).forEach(function (b) {
+        p = bridge.pending[b];
+        delete bridge.pending[b];
+        p.resolve(p.paths.map(function (path) {
+          return path === LIFELIST_PATH ? { path: path, status: 'ok', text: d.csv } : { path: path, status: 'old-bookmarklet' };
+        }));
+      });
     }
-    var timer = setInterval(ping, 500);
-    ping();
-    if (location.hash === '#from-ebird') showStatus('Recibiendo tu lista desde eBird…', 'info');
+  }
+  function resultFor(results, path) {
+    return results.filter(function (r) { return r.path === path; })[0];
+  }
+  function fetchTargetsViaBridge(region) {
+    var paths = targetsPaths(region);
+    showStatus('Buscando en eBird las especies que te faltan en ' + region + '…', 'info');
+    return bridgeRequest(paths, false).then(function (results) {
+      handleTargetResults(region, results, paths);
+    }, function (err) { showStatus(err.message, 'error'); });
+  }
+  function handleTargetResults(region, results, paths) {
+    var now = resultFor(results, paths[0]), year = resultFor(results, paths[1]);
+    if (now && now.status === 'old-bookmarklet') {
+      showStatus('Tu marcador es de una versión anterior: vuelve a arrastrarlo desde «Instalar» para ver las recomendaciones.', 'warn');
+      return;
+    }
+    try {
+      importTargets(region, now, year);
+      showStatus('Recomendaciones actualizadas para ' + (state.targets.regionName || region) + '.', 'ok');
+    } catch (err) { showStatus(err.message, 'error'); }
+  }
+
+  function connectToBookmarklet() {
+    if (!bridge.opener) return;
+    window.addEventListener('message', onBridgeMessage);
+    // Only talk to the opener when the bookmarklet opened us.
+    if (location.hash !== '#from-ebird') return;
+    var region = targetRegion();
+    var tPaths = region ? targetsPaths(region) : [];
+    if (location.hash === '#from-ebird') showStatus('Recibiendo tus datos desde eBird…', 'info');
+    bridgeRequest([LIFELIST_PATH].concat(tPaths), true).then(function (results) {
+      if (location.hash === '#from-ebird') history.replaceState(null, '', location.pathname + location.search);
+      var life = resultFor(results, LIFELIST_PATH);
+      try {
+        if (!life || life.status !== 'ok') throw new Error(life && life.status === 'login'
+          ? 'No has iniciado sesión en eBird.' : 'eBird no devolvió tu lista de vida.');
+        importCSV(life.text, 'eBird', 'Lista actualizada desde eBird.');
+      } catch (err) { showStatus(err.message, 'error'); return; }
+      if (tPaths.length) handleTargetResults(region, results, tPaths);
+      else if (targetRegion() && bridgeOpen()) fetchTargetsViaBridge(targetRegion());
+    }, function (err) { showStatus(err.message, 'error'); });
   }
 
   function setupBookmarklet() {
@@ -502,14 +816,24 @@
     $('region').addEventListener('change', function () { setPref('region', this.value); });
     $('sort').addEventListener('change', function () { setPref('sort', this.value); });
     $('show-all').addEventListener('change', function () { setPref('showAll', this.checked); });
-    $('es-names').addEventListener('change', function () { setPref('esNames', this.checked); maybeLoadSpanish(); });
+    $('es-names').addEventListener('change', function () { setPref('esNames', this.checked); ensureTaxonomy(); });
+    $('targets-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var region = normalizeRegion($('target-region').value);
+      if (!region) { showStatus('Escribe un código de región de eBird (p. ej. ES-AN-GD) o pega el enlace de una búsqueda de ebird.org/targets.', 'error'); return; }
+      $('target-region').value = region;
+      setPref('targetRegion', region);
+      if (bridgeOpen()) fetchTargetsViaBridge(region);
+      else showStatus('Zona guardada (' + region + '). Para traer las recomendaciones, abre ebird.org y pulsa el marcador.', 'info');
+    });
+    $('targets-more').addEventListener('click', function () { state.targetsShown += 24; render(); });
     document.querySelectorAll('[role=tab]').forEach(function (t) {
       t.addEventListener('click', function () { setPref('view', t.dataset.view); });
     });
     $('clear').addEventListener('click', function () {
       if (!confirm('¿Borrar la lista guardada en este navegador? (No afecta a eBird.)')) return;
-      remove(STORE_KEY); remove(ES_KEY);
-      state.data = null; state.es = {};
+      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY].forEach(remove);
+      state.data = null; state.es = {}; state.targets = null; state.taxo = {}; state.wiki = {};
       showStatus('Datos borrados de este navegador.', 'ok');
       render();
     });
@@ -517,12 +841,15 @@
     var stored = load(STORE_KEY);
     if (stored && stored.species && stored.species.length) state.data = stored;
     render();
-    maybeLoadSpanish();
-    listenToBookmarklet();
+    ensureTaxonomy();
+    connectToBookmarklet();
   }
 
   // Exposed for tests in the console.
-  window.EbirdLifelist = { parseCSV: parseCSV, parseEbirdCSV: parseEbirdCSV, parseDate: parseDate };
+  window.EbirdLifelist = {
+    parseCSV: parseCSV, parseEbirdCSV: parseEbirdCSV, parseDate: parseDate,
+    parseTargetsHTML: parseTargetsHTML, scoreTargets: scoreTargets, normalizeRegion: normalizeRegion
+  };
 
   init();
 })();
