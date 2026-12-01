@@ -102,7 +102,7 @@ Recommendations are not tied to eBird regions. For every species not in your lif
 grid cell where it was reported:
 
 ```
-grid   = max over cells of (1 − e^(−locations/10)) × e^(−days since latest/15) × e^(−km / radius)
+grid   = max over cells of locations/(locations + 20) × e^(−days since latest/15) × e^(−km / radius)
          (locations counted over the cell + 8 neighbours, ~30 km; radius 25 / 50 / 100 / 200 km)
 season = max over provinces of (share of this month's days with reports, last 2 years)
          × e^(−km to the province centre / radius)

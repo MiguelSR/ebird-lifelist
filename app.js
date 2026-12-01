@@ -570,7 +570,7 @@
    * Rank the species you still need by the best place to go for each. Two signals:
    *
    * Recent grid (grid.json, last 30 days, ~10 km cells):
-   *   ease(cell)  = (1 − e^(−locations/10)) × e^(−days since latest/15), counting the
+   *   ease(cell)  = locations / (locations + 20) × e^(−days since latest/15), counting the
    *                 cell and its 8 neighbours (~30 × 30 km) to smooth out small cells
    *   grid        = max over cells of ease × e^(−km to cell / travel radius)
    * Season (seasonal-MM.json, this calendar month over the last 2 years, per province):
@@ -614,7 +614,7 @@
         }
         var lat = (e[0] + 0.5) * cell, lng = (e[1] + 0.5) * cell;
         var d = km(lat - O.lat, lng - O.lng, O.lat);
-        var ease = (1 - Math.exp(-locs / 10)) * Math.exp(-age / 15);
+        var ease = locs / (locs + 20) * Math.exp(-age / 15);
         return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: e[3], ease: ease, value: ease * close(d) };
       });
       places.sort(function (a, b) { return b.value - a.value; });
