@@ -591,8 +591,9 @@
     if (state.targets) state.targets.species.forEach(function (t) { targets[t.code] = t; });
     if (!O) return { list: state.targets ? state.targets.species.slice() : [], mode: 'targets' };
 
-    var travel = state.prefs.travelKm || 50, seen = lifeSciSet(), list = [], cell = G.cell;
-    var close = function (d) { return Math.exp(-d / travel); };
+    // travelKm 0 = "Toda España": distance does not count, only how easy each place is.
+    var travel = state.prefs.travelKm == null ? 50 : state.prefs.travelKm, seen = lifeSciSet(), list = [], cell = G.cell;
+    var close = function (d) { return travel ? Math.exp(-d / travel) : 1; };
     // Province centres and names, for the seasonal signal.
     var provinces = {};
     G.regions.forEach(function (r) {
@@ -765,7 +766,7 @@
     if (state.data) state.data.species.forEach(function (s) { if (s.region) { codes[s.region] = 1; codes[s.country] = 1; } });
     $('region-codes').innerHTML = Object.keys(codes).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
 
-    $('travel').value = String(state.prefs.travelKm || 50);
+    $('travel').value = String(state.prefs.travelKm == null ? 50 : state.prefs.travelKm);
     var t = state.targets, rec = recommendations();
     if (!rec.list.length) {
       var why = !state.all

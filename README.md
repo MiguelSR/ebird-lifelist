@@ -103,7 +103,7 @@ grid cell where it was reported:
 
 ```
 grid   = max over cells of locations/(locations + 20) × e^(−days since latest/15) × e^(−km / radius)
-         (locations counted over the cell + 8 neighbours, ~30 km; radius 25 / 50 / 100 / 200 km)
+         (locations counted over the cell + 8 neighbours, ~30 km; radius 25 / 50 / 100 / 200 / 500 km, or "Toda España" = distance ignored)
 season = max over provinces of (share of this month's days with reports, last 2 years)
          × e^(−km to the province centre / radius)
 score  = 0.6 × grid + 0.4 × season  (grid alone until seasonal data exists) → scaled to 0–100
