@@ -656,9 +656,16 @@
 
     $('travel').value = String(state.prefs.travelKm || 50);
     var t = state.targets, rec = recommendations();
-    if (!rec.list.length && !t && !state.all) {
+    if (!rec.list.length) {
+      var why = !state.all
+        ? 'Los avistamientos recientes todavía no están disponibles (se actualizan una vez al día). Mientras tanto, pulsa el marcador en ebird.org para traer las especies en la mira de tu zona.'
+        : taxoLoading
+          ? 'Preparando la lista (descargando los nombres de las especies)…'
+          : rec.mode !== 'places'
+            ? 'Usa tu ubicación o escribe una zona de España (p. ej. ES-AN-GD) para ver qué especies te faltan cerca.'
+            : 'No hay especies que te falten con estos datos. ¡Enhorabuena!';
       $('targets-meta').textContent = '';
-      $('targets').innerHTML = '<p class="muted">Usa tu ubicación o elige una zona. Si pulsas el marcador en ebird.org, también se añaden las especies en la mira de eBird.</p>';
+      $('targets').innerHTML = '<p class="muted">' + esc(why) + '</p>';
       $('targets-more').hidden = true;
       return;
     }
