@@ -19,7 +19,8 @@ Usage:
 State (per-day species lists, kept in the Actions cache, not published):
   state/<region>.json = {"days": {"2026-11-30": ["sposta1", ...], ...}}
 Output (published on the `data` branch):
-  out/recent/index.json, out/recent/<region>.json
+  out/recent/index.json, out/recent/<region>.json, and out/recent/all.json
+  ({regions: [{code, name, bounds, daysCovered}], species: {code: [[region index, days], ...]}})
 """
 import argparse
 import csv
@@ -127,6 +128,7 @@ def main():
 
     regions = read_json(os.path.join(args.state, "regions.json"), {})
     index, failures, skipped = [], 0, 0
+    combined = {}  # species code -> [[region index, days seen], ...]
     for country in [c.strip() for c in args.countries.split(",") if c.strip()]:
         for reg in api.get(f"/ref/region/list/subnational2/{country}", {"fmt": "json"}):
             code = reg["code"]
@@ -163,12 +165,18 @@ def main():
                 "code": code, "name": meta["name"], "updated": today.isoformat(), "window": WINDOW,
                 "daysCovered": len(days), "species": counts, "terms": TERMS,
             })
-            index.append({"code": code, "name": meta["name"], "bounds": meta["bounds"]})
+            for s_code, n in counts.items():
+                combined.setdefault(s_code, []).append([len(index), n])
+            index.append({"code": code, "name": meta["name"], "bounds": meta["bounds"], "daysCovered": len(days)})
             print(f"{code} {meta['name']}: {len(counts)} species in {len(days)} days", flush=True)
 
     write_json(os.path.join(args.state, "regions.json"), regions)
     write_json(os.path.join(args.out, "recent", "index.json"), {
         "updated": today.isoformat(), "window": WINDOW, "regions": index, "terms": TERMS,
+    })
+    # Everything in one file, so the app can rank species across all provinces.
+    write_json(os.path.join(args.out, "recent", "all.json"), {
+        "updated": today.isoformat(), "window": WINDOW, "regions": index, "species": combined, "terms": TERMS,
     })
     print(f"{len(index)} regions, {api.calls} API calls, {failures} failed days, "
           f"{skipped} days left for the next run (time budget)")

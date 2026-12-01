@@ -46,7 +46,10 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   derived `{species: days_seen}` per province + index with bounds to the force-pushed `data` branch; per-day state
   lives in the Actions cache (not published). App reads `raw.githubusercontent.com/MiguelSR/ebird-lifelist/data/recent/`
   (localhost: fake server `/recent/`). Geolocation → province by bounding box, client-side only.
-  Combined score: 0.5·targets + 0.5·days/30. Owner chose "toda España". Never run the job locally with the real key.
+  Ranking (owner's request: not tied 1:1 to eBird regions): per species, best province by
+  (days/daysCovered) × exp(-km/travelRadius), radius 25/50/100/200 km (default 50); distance = mean of
+  distance to bbox edge and to bbox centre, from rounded geolocation (localStorage only) or zone centre.
+  Targets only adds historical frequency + tie-break; fallback when no recent data. Data: `recent/all.json`. Owner chose "toda España". Never run the job locally with the real key.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).
 - **Spanish names**: `api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es` works without key and

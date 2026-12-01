@@ -71,18 +71,34 @@ species via the taxonomy's `REPORT_AS`) and publishes only a derived count — "
 on N of the last 30 days" — to the single-commit `data` branch:
 
 - `recent/index.json`: provinces with name and bounding box;
-- `recent/<province>.json`: `{code, name, updated, window, daysCovered, species: {code: days}, terms}`.
+- `recent/<province>.json`: `{code, name, updated, window, daysCovered, species: {code: days}, terms}`;
+- `recent/all.json`: everything in one file for the app — `regions: [{code, name, bounds, daysCovered}]`
+  and `species: {code: [[region index, days], ...]}`.
 
 The per-day lists needed to roll the window forward stay in the Actions cache (not published), so a
 normal run makes ~4 API calls per province (yesterday + 2 days re-checked for late submissions + the
 list); the first fill-in of 30 days needs ~1,500 calls. Each run stops fetching after 45 minutes and publishes
 what it has (provinces with `daysCovered` < 30 are partial; the app uses `daysCovered`), so when the
-eBird API is slow (we saw 3–17 s per call and some 500/502s) the fill-in takes a few runs. The app reads the files from
-`raw.githubusercontent.com` (CORS-enabled). "📍 Usar mi ubicación" picks the province whose bounding
-box contains you (smallest if several); the coordinates never leave the browser.
+eBird API is slow (we saw 3–17 s per call and some 500/502s) the fill-in takes a few runs. The app reads `all.json` from `raw.githubusercontent.com` (CORS-enabled).
 
-When both sources exist the score is `0.5 × Targets score + 0.5 × days/30`; with one source, that
-one. Species seen recently but absent from Targets for this season get the badge "Poco habitual".
+#### Ranking: the best place to go for each species
+
+Recommendations are not tied to one eBird region. For every species not in your life list and every
+province where it was reported:
+
+```
+ease(p)      = days reported in p in the last 30 days / days covered
+closeness(p) = exp(-distance(you, p) / travel radius)        travel radius: 25 / 50 / 100 / 200 km
+score        = max over provinces of ease × closeness  → scaled to 0–100
+```
+
+So an easy species one province away beats a rarity seen once near you, and the card says where to go
+("Mejor opción: Málaga (a 60 km): vista 25 de 30 días", plus up to two alternatives). Distance is
+measured from your location ("📍 Usar mi ubicación", rounded to ~1 km and kept only in this browser)
+or, without it, from the centre of the zone you typed. Provinces are known only by their bounding
+box, so the distance is the mean of the distance to the box edge and to its centre. Targets data
+(when you used the bookmarklet) is shown on the card and breaks ties; without recent data the ranking
+falls back to the Targets score described above.
 
 Note: GitHub disables scheduled workflows in public repos after 60 days without repository activity;
 re-enable it from the Actions tab if that happens.

@@ -80,6 +80,13 @@
                  placeholder="ES-AN-GD o enlace de ebird.org/targets">
           <datalist id="region-codes"></datalist>
           <button type="submit" class="btn">Actualizar</button>
+          <label for="travel">Radio de viaje</label>
+          <select id="travel">
+            <option value="25">25 km</option>
+            <option value="50">50 km</option>
+            <option value="100">100 km</option>
+            <option value="200">200 km</option>
+          </select>
           <button id="locate" type="button" class="btn ghost" title="Elige tu provincia a partir de tu ubicación (no sale de tu navegador)">📍 Usar mi ubicación</button>
           <p class="muted small">Código de región de eBird: país (<code>ES</code>), comunidad (<code>ES-AN</code>) o provincia
             (<code>ES-AN-GD</code> es Granada). Si no lo sabes, busca tu zona en
@@ -91,16 +98,17 @@
         <p class="center"><button id="targets-more" type="button" class="btn ghost" hidden>Mostrar más</button></p>
         <details class="muted small how">
           <summary>¿Cómo se calcula la puntuación?</summary>
-          <p>Combina dos fuentes de <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a>:</p>
+          <p>Para cada especie que te falta se busca <strong>el mejor sitio al que ir</strong>:</p>
           <ul>
-            <li><strong>Especies en la mira</strong> (con tu sesión, a través del marcador): las especies que aún no tienes y el
-              porcentaje de listas completas de la zona en las que aparecen este mes y el siguiente (todos los años), con un extra
-              de hasta un 60 % para las que ahora son bastante más frecuentes que el resto del año («De temporada»). Sin exóticas ni híbridos.</li>
-            <li><strong>Avistamientos recientes</strong> (provincias de España): en cuántos de los últimos 30 días se ha citado cada
-              especie en la provincia. Se calcula cada día a partir de eBird y solo se publica ese recuento.</li>
+            <li><strong>Facilidad</strong> en cada provincia de España: en cuántos de los últimos 30 días se ha citado en
+              <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a> (calculado cada día; solo se publica ese recuento).</li>
+            <li><strong>Cercanía</strong>: baja con la distancia desde tu ubicación (o desde el centro de la zona elegida) a la
+              provincia, según tu radio de viaje: a esa distancia cuenta un 37 %, al doble un 14 %.</li>
           </ul>
-          <p>Con las dos, la puntuación es la media de ambas; con una sola, esa. Se escala de 0 a 100. Tu ubicación no sale de tu
-            navegador: solo sirve para elegir la provincia. Fotos y textos: Wikipedia.</p>
+          <p>La puntuación es la mejor combinación facilidad × cercanía, escalada de 0 a 100. Así, si ya tienes lo fácil de tu
+            provincia, aparecen especies fáciles de las vecinas antes que una rareza vista un solo día cerca de ti.
+            Si pulsas el marcador en ebird.org, la ficha añade la frecuencia histórica de «Especies en la mira» (este mes y el
+            siguiente) y la usa para desempatar. Tu ubicación no sale de tu navegador. Fotos y textos: Wikipedia.</p>
         </details>
       </section>
 
