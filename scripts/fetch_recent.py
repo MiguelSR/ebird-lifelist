@@ -52,19 +52,24 @@ class Client:
             url += "?" + "&".join(f"{k}={v}" for k, v in params.items())
         req = urllib.request.Request(url, headers={"x-ebirdapitoken": self.key, "User-Agent": "ebird-lifelist"})
         for attempt in range(4):
-            time.sleep(PAUSE if attempt == 0 else 5 * attempt)
+            time.sleep(PAUSE if attempt == 0 else 10 * attempt)
             self.calls += 1
+            started = time.monotonic()
             try:
-                with urllib.request.urlopen(req, timeout=60) as r:
+                with urllib.request.urlopen(req, timeout=30) as r:
                     return json.load(r)
             except urllib.error.HTTPError as e:
                 if e.code in (429, 500, 502, 503, 504) and attempt < 3:
+                    print(f"retry {path}: HTTP {e.code}", file=sys.stderr, flush=True)
                     continue
                 raise RuntimeError(f"HTTP {e.code} for {path}") from None
-            except urllib.error.URLError as e:
+            except (urllib.error.URLError, OSError, ValueError) as e:  # timeouts, resets, bad JSON
+                reason = getattr(e, "reason", e)
+                print(f"retry {path}: {type(e).__name__} {reason} after {time.monotonic() - started:.0f}s",
+                      file=sys.stderr, flush=True)
                 if attempt < 3:
                     continue
-                raise RuntimeError(f"{e.reason} for {path}") from None
+                raise RuntimeError(f"{reason} for {path}") from None
 
 
 def load_taxonomy(url):
@@ -110,6 +115,7 @@ def main():
         sys.exit("EBIRD_API_KEY is not set")
     api = Client(args.api_base, key)
     to_species = load_taxonomy(args.taxonomy_url)
+    print(f"taxonomy: {len(to_species)} codes", flush=True)
 
     today = dt.date.fromisoformat(args.today) if args.today else dt.datetime.now(dt.timezone.utc).date()
     # Today is still being filled in, so the window is the WINDOW days before today.
@@ -152,7 +158,7 @@ def main():
                 "daysCovered": len(days), "species": counts, "terms": TERMS,
             })
             index.append({"code": code, "name": meta["name"], "bounds": meta["bounds"]})
-            print(f"{code} {meta['name']}: {len(counts)} species in {len(days)} days")
+            print(f"{code} {meta['name']}: {len(counts)} species in {len(days)} days", flush=True)
 
     write_json(os.path.join(args.state, "regions.json"), regions)
     write_json(os.path.join(args.out, "recent", "index.json"), {
