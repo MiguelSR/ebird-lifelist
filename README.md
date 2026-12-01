@@ -102,7 +102,8 @@ Recommendations are not tied to eBird regions. For every species not in your lif
 grid cell where it was reported:
 
 ```
-grid   = max over cells of locations/(locations + 20) × e^(−days since latest/15) × e^(−km / radius)
+grid   = max over cells of locations/(locations + 20) × recency × e^(−km / radius)
+         (recency = 1 up to 14 days since the latest report, then e^(−(days − 14)/10))
          (locations counted over the cell + 8 neighbours, ~30 km; radius 25 / 50 / 100 / 200 / 500 km, or "Toda España" = distance ignored)
 season = max over provinces of (share of this month's days with reports, last 2 years)
          × e^(−km to the province centre / radius)
@@ -117,8 +118,9 @@ Cards are deliberately minimal: photo, Spanish name, a label instead of the numb
 "Fácil" 40–69, "Posible"), one line with where to go ("📍 Humedal de Padul · a 35 km · vista hoy") and
 a visible "Ficha en eBird" link, and everything else (names, alternatives, seasonal and Targets
 numbers, Wikipedia text, map and Wikipedia links) inside a
-"Más" disclosure. If a place much closer (≥ 10 km nearer) is at least 70 % as good, it is recommended
-instead of the top one.
+"Más" disclosure. The place shown is the nearest one with a report in the last two weeks (failing that, the nearest
+one at least half as good as the best), so widening the radius changes which species rank high, not
+where you are sent for a species already seen near you.
 
 So an easy species a bit further away beats a rarity seen once nearby, and the card says where to go
 ("Mejor opción: a 15 km, zona de <hotspot>: 3 lugares con citas…", linking to the hotspot), plus up to

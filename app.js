@@ -570,7 +570,7 @@
    * Rank the species you still need by the best place to go for each. Two signals:
    *
    * Recent grid (grid.json, last 30 days, ~10 km cells):
-   *   ease(cell)  = locations / (locations + 20) × e^(−days since latest/15), counting the
+   *   ease(cell)  = locations / (locations + 20) × recency(days since latest), counting the
    *                 cell and its 8 neighbours (~30 × 30 km) to smooth out small cells
    *   grid        = max over cells of ease × e^(−km to cell / travel radius)
    * Season (seasonal-MM.json, this calendar month over the last 2 years, per province):
@@ -583,6 +583,10 @@
    * frequency to the card and breaks ties. With neither dataset it falls back to
    * the Targets score.
    */
+  /** No penalty for reports up to two weeks old; older ones fade (20 d ≈ 0.55, 30 d ≈ 0.2). */
+  function recency(days) {
+    return days <= 14 ? 1 : Math.exp(-(days - 14) / 10);
+  }
   function recommendations() {
     var G = state.all && state.all.cell ? state.all : null;
     var S = state.season && state.season.month === new Date().getMonth() + 1 ? state.season : null;
@@ -615,15 +619,19 @@
         }
         var lat = (e[0] + 0.5) * cell, lng = (e[1] + 0.5) * cell;
         var d = km(lat - O.lat, lng - O.lng, O.lat);
-        var ease = locs / (locs + 20) * Math.exp(-age / 15);
+        var ease = locs / (locs + 20) * recency(age);
         // age: most recent report in the cell or its neighbours (what the ease uses).
         return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: age, ease: ease, value: ease * close(d) };
       });
       places.sort(function (a, b) { return b.value - a.value; });
-      // If a much closer place is almost as good (≥ 70 %), recommend that one.
+      // Place shown: the nearest one with a report in the last two weeks; failing that,
+      // the nearest one at least half as good as the best. The radius decides which
+      // species rank high, not a longer trip for a busier or slightly fresher spot.
       var top = places[0];
-      var nearer = places.filter(function (p) { return p.km < top.km - 10 && p.value >= 0.7 * top.value; })
-        .sort(function (a, b) { return a.km - b.km; })[0];
+      var byKm = function (a, b) { return a.km - b.km; };
+      var nearer = places.filter(function (p) { return p.age <= 14; }).sort(byKm)[0] ||
+        places.filter(function (p) { return p.value >= 0.5 * top.value; }).sort(byKm)[0];
+      if (nearer && nearer.km >= top.km) nearer = null;
       if (nearer) places = [nearer].concat(places.filter(function (p) { return p !== nearer; }));
       // Alternatives: the best places at least 20 km away from the ones already chosen.
       var chosen = [places[0]];
@@ -631,6 +639,7 @@
         var p = places[k];
         if (chosen.every(function (c) { return km(p.lat - c.lat, p.lng - c.lng, p.lat) >= 20; })) chosen.push(p);
       }
+      chosen.topValue = top.value; // the species' score uses the best place, whichever is shown
       return chosen;
     }
     function seasonBest(code) {
@@ -653,7 +662,7 @@
       var tx = state.taxo[code];
       if (!tx || !tx[0] || seen[tx[0]]) return; // name unknown yet, or already in the life list
       var places = gridPlaces(code), season = seasonBest(code);
-      var g = places ? places[0].value : 0, sv = season ? season.value : 0;
+      var g = places ? places.topValue : 0, sv = season ? season.value : 0;
       var raw = S ? 0.6 * g + 0.4 * sv : g;
       if (raw <= 0) return;
       var t = targets[code] || {};
