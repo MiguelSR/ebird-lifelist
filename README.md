@@ -77,7 +77,7 @@ means a region and "recent" means "this time of year".
 
 Output on the single-commit `data` branch: `recent/grid.json` (`{updated, window, cell, regions:
 [{code, name, bounds}], cells: {"i,j": [hotspot name, locId]}, species: {code: [[i, j, locations,
-days since latest], ...]}}`, ~1 MB). ~430 calls/day, 1 s apart (eBird answers 429 if faster); each
+days since latest], ...]}}`, ~1 MB). ~430 calls/day, 1.5 s apart, slowing down 1.5× after every 429 (up to 10 s); each
 run stops after 50 minutes and publishes what it has. Province names/bounds (used only to centre a
 typed zone) are cached in the Actions cache.
 

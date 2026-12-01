@@ -42,7 +42,8 @@ TAXONOMY_URL = "https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv"
 COUNTRY = "ES"
 WINDOW = 30          # days
 CELL = 0.1           # degrees
-PAUSE = float(os.environ.get("EBIRD_PAUSE", "1.0"))          # seconds between API calls (eBird answers 429 if we go faster)
+PAUSE = float(os.environ.get("EBIRD_PAUSE", "1.5"))  # seconds between API calls; grows on HTTP 429
+MAX_PAUSE = 10.0
 BUDGET = 50 * 60     # seconds; after that, publish what we have
 TERMS = ("Derived from eBird data (ebird.org), Cornell Lab of Ornithology. Subject to the eBird Data "
          "Access Terms of Use: https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use/ "
@@ -50,7 +51,12 @@ TERMS = ("Derived from eBird data (ebird.org), Cornell Lab of Ornithology. Subje
 
 
 def fetch(req, what, timeout=60, attempts=5):
-    """GET with retries: the eBird API is sometimes slow, rate-limits or answers 5xx."""
+    """GET with retries: the eBird API is sometimes slow, rate-limits or answers 5xx.
+
+    Every 429 (Too Many Requests) also makes the pause between calls 1.5× longer
+    for the rest of the run, so we settle below eBird's limit instead of hitting it.
+    """
+    global PAUSE
     for attempt in range(attempts):
         time.sleep(PAUSE if attempt == 0 else 20 * attempt)
         started = time.monotonic()
@@ -60,6 +66,9 @@ def fetch(req, what, timeout=60, attempts=5):
         except urllib.error.HTTPError as e:
             retry = e.code in (429, 500, 502, 503, 504)
             reason = f"HTTP {e.code}"
+            if e.code == 429 and PAUSE < MAX_PAUSE:
+                PAUSE = min(MAX_PAUSE, PAUSE * 1.5)
+                reason += f", pause now {PAUSE:.1f}s"
         except (urllib.error.URLError, OSError) as e:  # timeouts, resets
             retry, reason = True, f"{type(e).__name__} {getattr(e, 'reason', e)}"
         print(f"retry {what}: {reason} after {time.monotonic() - started:.0f}s", file=sys.stderr, flush=True)
@@ -179,7 +188,7 @@ def main():
     })
     entries = sum(len(c) for c in species.values())
     print(f"{done}/{len(codes)} species, {entries} species-cell entries, {len(labels)} labelled cells, "
-          f"{api.calls} API calls", flush=True)
+          f"{api.calls} API calls, final pause {PAUSE:.1f}s", flush=True)
     if done < len(codes) // 2:
         sys.exit("too few species fetched")
 

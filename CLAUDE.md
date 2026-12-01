@@ -45,7 +45,7 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   (species list, ~430) then `/data/obs/ES/recent/{sp}?back=30` per species (one record per location, with lat/lng,
   `locationPrivate`). Binned into 0.1° cells; publishes only per-cell {locations, days since latest} + label of the
   most-reported public hotspot, as `recent/grid.json` on the force-pushed `data` branch. Never publish coordinates or
-  private locations (terms + privacy). eBird returns 429 above ~1 call/s with this key; keep PAUSE ≥ 1 s.
+  private locations (terms + privacy). eBird returns 429 around 1 call/s; PAUSE starts at 1.5 s and grows 1.5× per 429 (max 10 s).
   App: per species, best cell by ease (cell + 8 neighbours) × exp(-km/travelRadius); alternatives ≥ 20 km apart.
   Owner chose all of Spain and not tying recommendations to eBird regions. Never run the job locally with the real key.
 - **Next (owner asked)**: one-off historical backfill of monthly frequency per province (historic endpoint per
