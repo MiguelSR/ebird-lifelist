@@ -79,7 +79,8 @@
           <input id="target-region" list="region-codes" autocomplete="off" spellcheck="false"
                  placeholder="ES-AN-GD o enlace de ebird.org/targets">
           <datalist id="region-codes"></datalist>
-          <button type="submit" class="btn">Actualizar desde eBird</button>
+          <button type="submit" class="btn">Actualizar</button>
+          <button id="locate" type="button" class="btn ghost" title="Elige tu provincia a partir de tu ubicación (no sale de tu navegador)">📍 Usar mi ubicación</button>
           <p class="muted small">Código de región de eBird: país (<code>ES</code>), comunidad (<code>ES-AN</code>) o provincia
             (<code>ES-AN-GD</code> es Granada). Si no lo sabes, busca tu zona en
             <a href="https://ebird.org/targets" target="_blank" rel="noopener">ebird.org/targets</a> y pega aquí el enlace.
@@ -90,11 +91,16 @@
         <p class="center"><button id="targets-more" type="button" class="btn ghost" hidden>Mostrar más</button></p>
         <details class="muted small how">
           <summary>¿Cómo se calcula la puntuación?</summary>
-          <p>Sale de la página «Especies en la mira» de eBird, con tu sesión: las especies que aún no tienes y el porcentaje de
-            listas completas de la zona en las que aparecen este mes y el siguiente (todos los años). La puntuación es esa
-            frecuencia, con un extra de hasta un 60 % para las especies que ahora son bastante más frecuentes que en el resto del
-            año (de paso o de temporada), escalada de 0 a 100. No incluye especies exóticas ni híbridos.
-            Fotos y textos: Wikipedia. Datos: <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a>.</p>
+          <p>Combina dos fuentes de <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a>:</p>
+          <ul>
+            <li><strong>Especies en la mira</strong> (con tu sesión, a través del marcador): las especies que aún no tienes y el
+              porcentaje de listas completas de la zona en las que aparecen este mes y el siguiente (todos los años), con un extra
+              de hasta un 60 % para las que ahora son bastante más frecuentes que el resto del año («De temporada»). Sin exóticas ni híbridos.</li>
+            <li><strong>Avistamientos recientes</strong> (provincias de España): en cuántos de los últimos 30 días se ha citado cada
+              especie en la provincia. Se calcula cada día a partir de eBird y solo se publica ese recuento.</li>
+          </ul>
+          <p>Con las dos, la puntuación es la media de ambas; con una sola, esa. Se escala de 0 a 100. Tu ubicación no sale de tu
+            navegador: solo sirve para elegir la provincia. Fotos y textos: Wikipedia.</p>
         </details>
       </section>
 

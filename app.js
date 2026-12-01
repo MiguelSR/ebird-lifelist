@@ -15,6 +15,12 @@
   var TAXO_KEY = 'ebird-lifelist:taxo';
   var WIKI_KEY = 'ebird-lifelist:wiki';
   var LIFELIST_PATH = '/lifelist?r=world&time=life&fmt=csv';
+  var RECENT_KEY = 'ebird-lifelist:recent';
+  // Derived daily "recently seen" files built by .github/workflows/recent.yml
+  // (data branch). Locally, test/fake_ebird.py serves the test output.
+  var RECENT_BASE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+    ? 'http://localhost:8001/recent/'
+    : 'https://raw.githubusercontent.com/MiguelSR/ebird-lifelist/data/recent/';
   var EBIRD_ORIGIN = 'https://ebird.org';
   // Public, keyless, CORS-enabled at the time of writing (see README).
   var TAXONOMY_URL = 'https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es';
@@ -196,6 +202,7 @@
     targets: load(TARGETS_KEY), // see importTargets()
     taxo: load(TAXO_KEY) || {}, // speciesCode -> [sci, spanish, english, familySci]
     wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
+    recent: load(RECENT_KEY), // {code, name, updated, window, species: {code: days}, fetchedAt}
     targetsShown: 24,
     query: ''
   };
@@ -243,6 +250,7 @@
     var miss = false;
     if (state.data) miss = state.data.species.some(function (s) { return !(s.sci in state.es); });
     if (state.targets) miss = miss || state.targets.species.some(function (t) { return !(t.code in state.taxo); });
+    if (state.recent) miss = miss || Object.keys(state.recent.species).some(function (c) { return !(c in state.taxo); });
     return miss;
   }
   var taxoIndex = null; // in-memory {bySci, byCode, col} once downloaded
@@ -252,6 +260,11 @@
     if (state.targets) state.targets.species.forEach(function (x) {
       var r = t.byCode[x.code];
       state.taxo[x.code] = r ? [r[t.sci], r[t.com], x.en, r[t.fam]] : ['', '', x.en, ''];
+    });
+    if (state.recent) Object.keys(state.recent.species).forEach(function (c) {
+      if (c in state.taxo) return;
+      var r = t.byCode[c];
+      state.taxo[c] = r ? [r[t.sci], r[t.com], '', r[t.fam]] : ['', '', '', ''];
     });
     save(ES_KEY, state.es);
     save(TAXO_KEY, state.taxo);
@@ -447,26 +460,129 @@
     return w[0] === w[1] ? MONTHS_ES_SHORT[w[0] - 1] : MONTHS_ES_SHORT[w[0] - 1] + '–' + MONTHS_ES_SHORT[w[1] - 1];
   }
 
-  function birdCard(t) {
+  // ---------------------------------------------------------------- recent sightings
+  var recentIndex = null;
+  function loadRecentIndex() {
+    if (recentIndex) return Promise.resolve(recentIndex);
+    return fetch(RECENT_BASE + 'index.json')
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (d) { recentIndex = d; return d; });
+  }
+  /** Region whose bounding box contains the point (smallest box if several). */
+  function regionForPoint(index, lat, lng) {
+    var best = null, bestArea = Infinity;
+    index.regions.forEach(function (r) {
+      var b = r.bounds;
+      if (!b || lat < b.minY || lat > b.maxY || lng < b.minX || lng > b.maxX) return;
+      var area = (b.maxX - b.minX) * (b.maxY - b.minY);
+      if (area < bestArea) { best = r; bestArea = area; }
+    });
+    return best;
+  }
+  /** Load the derived recent-sightings file for a region (cached for 6 h). */
+  function loadRecent(region, force) {
+    var c = state.recent;
+    if (!force && c && c.code === region && Date.now() - new Date(c.fetchedAt) < 6 * 3600e3) return Promise.resolve();
+    if (!/^[A-Z]{2}-[A-Z0-9]+-[A-Z0-9]+$/.test(region)) { // only provinces/counties have files
+      if (c && c.code !== region) { state.recent = null; remove(RECENT_KEY); render(); }
+      return Promise.resolve();
+    }
+    return fetch(RECENT_BASE + encodeURIComponent(region) + '.json')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (targetRegion() !== region) return; // the user moved on meanwhile
+        state.recent = d ? Object.assign(d, { fetchedAt: new Date().toISOString() }) : null;
+        if (d) save(RECENT_KEY, state.recent); else remove(RECENT_KEY);
+        render();
+        ensureTaxonomy();
+      })
+      .catch(function () { /* no recent data: recommendations still work from Targets */ });
+  }
+  function locate() {
+    if (!navigator.geolocation) { showStatus('Tu navegador no permite obtener la ubicación.', 'error'); return; }
+    showStatus('Buscando tu ubicación…', 'info');
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      // The coordinates stay in this browser: we only pick a region file.
+      loadRecentIndex().then(function (index) {
+        var reg = regionForPoint(index, pos.coords.latitude, pos.coords.longitude);
+        if (!reg) { showStatus('No hay datos recientes para tu ubicación (de momento solo España).', 'warn'); return; }
+        $('target-region').value = reg.code;
+        showStatus('Estás en ' + reg.name + ' (' + reg.code + ').', 'ok');
+        $('targets-form').requestSubmit();
+      }, function () { showStatus('No se pudo cargar la lista de zonas.', 'error'); });
+    }, function (err) {
+      showStatus(err.code === 1 ? 'Has denegado el acceso a la ubicación.' : 'No se pudo obtener tu ubicación.', 'error');
+    }, { maximumAge: 3600e3, timeout: 15000 });
+  }
+
+  /** Scientific names already in the life list (countable species). */
+  function lifeSciSet() {
+    var set = {};
+    if (state.data) state.data.species.forEach(function (s) { if (s.countable) set[s.sci] = 1; });
+    return set;
+  }
+  /**
+   * Merge Targets (typical for this time of year) and recent sightings (last
+   * 30 days in the province) into one ranking:
+   *   both:  0.5 × targets score + 0.5 × share of days seen
+   *   one:   whichever is available
+   * Recent species missing from Targets are not usual now: badge "Poco habitual".
+   */
+  function recommendations() {
+    var T = state.targets ? state.targets.species : [];
+    var R = state.recent && state.recent.code === targetRegion() ? state.recent : null;
+    var byCode = {}, seen = lifeSciSet();
+    T.forEach(function (t) { byCode[t.code] = Object.assign({}, t, { tScore: t.score / 100, days: 0 }); });
+    if (R) Object.keys(R.species).forEach(function (code) {
+      var item = byCode[code];
+      if (!item) {
+        var tx = state.taxo[code];
+        if (!tx || !tx[0] || seen[tx[0]]) return; // unknown yet, or already in the life list
+        item = byCode[code] = { code: code, en: tx[2] || '', tScore: 0, days: 0, unusual: T.length > 0 };
+      }
+      item.days = R.species[code];
+    });
+    var list = Object.keys(byCode).map(function (k) {
+      var it = byCode[k], r = R ? it.days / R.window : 0;
+      it.raw = R && T.length ? 0.5 * it.tScore + 0.5 * r : (R ? r : it.tScore);
+      return it;
+    }).filter(function (it) { return it.raw > 0; });
+    var max = list.reduce(function (a, it) { return Math.max(a, it.raw); }, 0) || 1;
+    list.forEach(function (it) { it.score = Math.max(1, Math.round(100 * it.raw / max)); });
+    list.sort(function (a, b) { return b.raw - a.raw || (b.fNow || 0) - (a.fNow || 0); });
+    return { list: list, recent: R };
+  }
+
+  function birdCard(t, recent) {
     var tx = state.taxo[t.code] || [];
-    var sci = tx[0] || '', es = tx[1] || '', en = t.en;
-    var name = (state.prefs.esNames && es) || en;
-    var region = state.targets.region;
-    var season = t.seasonal >= 1.5
-      ? '<span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>'
-      : '';
+    var sci = tx[0] || '', es = tx[1] || '', en = t.en || tx[2] || '';
+    var name = (state.prefs.esNames && es) || en || es || t.code;
+    var region = targetRegion();
+    var badges = '';
+    if (t.seasonal >= 1.5) badges += ' <span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>';
+    if (t.unusual) badges += ' <span class="badge exotic" title="Vista estos días, pero no suele aparecer en esta época">Poco habitual</span>';
     var w = state.wiki[sci];
     var photo = w && w.img
       ? '<div class="bird-photo"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
       : '<div class="bird-photo empty"><span>🐦</span></div>';
+    var stats = '';
+    if (t.fNow != null) {
+      stats += '<div class="freq"><div class="freq-bar"><span style="width:' + Math.min(100, t.fNow) + '%"></span></div>' +
+        '<div class="freq-text">En el <strong>' + fmtPct(t.fNow) + '</strong> de las listas en ' + monthsLabel(state.targets.months) + '</div></div>';
+    }
+    if (recent) {
+      stats += '<div class="freq"><div class="freq-bar recent"><span style="width:' + Math.round(100 * t.days / recent.window) + '%"></span></div>' +
+        '<div class="freq-text">' + (t.days
+          ? 'Vista <strong>' + t.days + ' de los últimos ' + recent.window + ' días</strong> en ' + esc(recent.name)
+          : 'No vista en los últimos ' + recent.window + ' días en ' + esc(recent.name)) + '</div></div>';
+    }
     return '<article class="bird card" data-sci="' + esc(sci) + '">' + photo +
       '<div class="bird-body">' +
         '<div class="bird-top"><h3>' + esc(name) + '</h3>' +
           '<span class="score" title="Puntuación (0–100)">' + t.score + '</span></div>' +
-        '<div class="bird-sci">' + (sci ? '<i>' + esc(sci) + '</i>' : '') + (name !== en ? ' · ' + esc(en) : '') +
+        '<div class="bird-sci">' + (sci ? '<i>' + esc(sci) + '</i>' : '') + (en && name !== en ? ' · ' + esc(en) : '') +
           (tx[3] ? ' · ' + esc(tx[3]) : '') + '</div>' +
-        '<div class="freq"><div class="freq-bar"><span style="width:' + Math.min(100, t.fNow) + '%"></span></div>' +
-          '<div class="freq-text">En el <strong>' + fmtPct(t.fNow) + '</strong> de las listas en ' + monthsLabel(state.targets.months) + ' ' + season + '</div></div>' +
+        (badges ? '<div>' + badges + '</div>' : '') + stats +
         '<p class="bird-extract">' + (w ? esc(w.extract) : '') + '</p>' +
         '<div class="bird-links">' +
           '<a href="https://ebird.org/species/' + encodeURIComponent(t.code) + '/' + encodeURIComponent(region) + '" target="_blank" rel="noopener">Ficha en eBird</a>' +
@@ -483,20 +599,26 @@
     if (state.data) state.data.species.forEach(function (s) { if (s.region) { codes[s.region] = 1; codes[s.country] = 1; } });
     $('region-codes').innerHTML = Object.keys(codes).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
 
-    var t = state.targets;
-    if (!t) {
+    var t = state.targets, rec = recommendations(), R = rec.recent;
+    if (!t && !R) {
       $('targets-meta').textContent = '';
-      $('targets').innerHTML = '<p class="muted">Pulsa el marcador en ebird.org para traer las especies que te faltan en tu zona.</p>';
+      $('targets').innerHTML = '<p class="muted">Pulsa el marcador en ebird.org para traer las especies que te faltan en tu zona, o usa tu ubicación.</p>';
       $('targets-more').hidden = true;
       return;
     }
-    var when = new Date(t.fetchedAt).toLocaleDateString('es-ES', { dateStyle: 'medium' });
-    $('targets-meta').textContent = nf(t.species.length) + ' especies que te faltan en ' + (t.regionName || t.region) +
-      (t.regionName ? ' (' + t.region + ')' : '') + ' en ' + monthsLabel(t.months) +
-      (t.checklists ? ', según ' + nf(t.checklists) + ' listas completas de todos los años' : '') + '. Actualizado el ' + when + '.';
-    var shown = t.species.slice(0, state.targetsShown);
-    $('targets').innerHTML = shown.length ? shown.map(birdCard).join('') : '<p class="muted">No hay especies que te falten en esta zona y época. ¡Enhorabuena!</p>';
-    $('targets-more').hidden = t.species.length <= state.targetsShown;
+    var parts = [];
+    if (t) {
+      parts.push('Especies en la mira de ' + (t.regionName || t.region) + (t.regionName ? ' (' + t.region + ')' : '') + ' en ' + monthsLabel(t.months) +
+        (t.checklists ? ', según ' + nf(t.checklists) + ' listas completas de todos los años' : '') +
+        ' (actualizado el ' + new Date(t.fetchedAt).toLocaleDateString('es-ES', { dateStyle: 'medium' }) + ')');
+    }
+    if (R) parts.push('avistamientos de los últimos ' + R.window + ' días en ' + R.name + ' hasta el ' + fmtDate(R.updated));
+    $('targets-meta').textContent = nf(rec.list.length) + ' especies que te faltan. Fuentes: ' + parts.join('; ') + '.';
+    var shown = rec.list.slice(0, state.targetsShown);
+    $('targets').innerHTML = shown.length
+      ? shown.map(function (it) { return birdCard(it, R); }).join('')
+      : '<p class="muted">No hay especies que te falten en esta zona y época. ¡Enhorabuena!</p>';
+    $('targets-more').hidden = rec.list.length <= state.targetsShown;
     shown.forEach(function (s) { var tx = state.taxo[s.code]; if (tx && tx[0]) queueWiki(tx[0]); });
   }
 
@@ -823,17 +945,21 @@
       if (!region) { showStatus('Escribe un código de región de eBird (p. ej. ES-AN-GD) o pega el enlace de una búsqueda de ebird.org/targets.', 'error'); return; }
       $('target-region').value = region;
       setPref('targetRegion', region);
+      loadRecent(region, true);
       if (bridgeOpen()) fetchTargetsViaBridge(region);
-      else showStatus('Zona guardada (' + region + '). Para traer las recomendaciones, abre ebird.org y pulsa el marcador.', 'info');
+      else if (!state.targets || state.targets.region !== region) {
+        showStatus('Zona guardada (' + region + '). Para añadir las especies en la mira de eBird, abre ebird.org y pulsa el marcador.', 'info');
+      }
     });
+    $('locate').addEventListener('click', locate);
     $('targets-more').addEventListener('click', function () { state.targetsShown += 24; render(); });
     document.querySelectorAll('[role=tab]').forEach(function (t) {
       t.addEventListener('click', function () { setPref('view', t.dataset.view); });
     });
     $('clear').addEventListener('click', function () {
       if (!confirm('¿Borrar la lista guardada en este navegador? (No afecta a eBird.)')) return;
-      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY].forEach(remove);
-      state.data = null; state.es = {}; state.targets = null; state.taxo = {}; state.wiki = {};
+      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY, RECENT_KEY].forEach(remove);
+      state.data = null; state.es = {}; state.targets = null; state.taxo = {}; state.wiki = {}; state.recent = null;
       showStatus('Datos borrados de este navegador.', 'ok');
       render();
     });
@@ -842,6 +968,7 @@
     if (stored && stored.species && stored.species.length) state.data = stored;
     render();
     ensureTaxonomy();
+    if (targetRegion()) loadRecent(targetRegion(), false);
     connectToBookmarklet();
   }
 

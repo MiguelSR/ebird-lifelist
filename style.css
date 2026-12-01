@@ -163,3 +163,5 @@ code { font-size: .9em; background: var(--badge); padding: 1px 5px; border-radiu
 .bird-extract:empty { display: none; }
 .bird-links { margin-top: auto; padding-top: 6px; display: flex; gap: 14px; flex-wrap: wrap; font-size: .88rem; }
 .how { margin: 16px 0; }
+.freq-bar.recent span { background: var(--accent); opacity: .6; }
+.how ul { padding-left: 1.2em; }

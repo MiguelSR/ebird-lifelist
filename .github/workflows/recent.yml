@@ -1,0 +1,63 @@
+# Daily derived "recently seen" summary per Spanish province, from the eBird API.
+# Uses the owner's key (secret EBIRD_API_KEY) server-side only; publishes only
+# per-species day counts (no observation details) to the `data` branch, which
+# the app reads from raw.githubusercontent.com. See scripts/fetch_recent.py.
+name: Recent sightings
+
+on:
+  schedule:
+    - cron: "23 5 * * *" # daily, 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recent-sightings
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Per-day species lists are kept in the Actions cache (not published), so
+      # each run only asks eBird for the newest days.
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: recent-state-${{ github.run_id }}
+          restore-keys: recent-state-
+
+      - name: Fetch from eBird
+        env:
+          EBIRD_API_KEY: ${{ secrets.EBIRD_API_KEY }}
+        run: python3 -I scripts/fetch_recent.py --state state --out out --countries ES
+
+      - name: Save state
+        if: always() && hashFiles('state/**') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: recent-state-${{ github.run_id }}
+
+      - name: Publish to the data branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp scripts/DATA_README.md out/README.md
+          cd out
+          git init -q -b data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Recent sightings $(date -u +%F)"
+          # Single-commit branch, replaced on every run (no history growth).
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data

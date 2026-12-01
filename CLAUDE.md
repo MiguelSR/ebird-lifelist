@@ -39,7 +39,14 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   (`/ws2.0/...` → 403 even logged in); `/region/...` pages sit behind an anti-bot challenge — do not bypass it.
 - **eBird terms** (read 2026-12-01): non-commercial websites OK; keys personal, never shared; no publishing eBird
   data "in original format" on a website (derived data only, same terms, attribution); encrypting doesn't change that.
-  Hence no daily snapshot on Pages. A backend using the owner's key server-side was discussed as a possible later option.
+  Hence no raw snapshot on Pages.
+- **Recent sightings (Spain)**: daily GitHub Actions job (`.github/workflows/recent.yml`, `scripts/fetch_recent.py`,
+  stdlib only) uses the owner's key from repo secret `EBIRD_API_KEY` server-side; per province, species reported
+  per day for the last 30 days via `/data/obs/{prov}/historic/y/m/d` (one record per species/day). Publishes only
+  derived `{species: days_seen}` per province + index with bounds to the force-pushed `data` branch; per-day state
+  lives in the Actions cache (not published). App reads `raw.githubusercontent.com/MiguelSR/ebird-lifelist/data/recent/`
+  (localhost: fake server `/recent/`). Geolocation → province by bounding box, client-side only.
+  Combined score: 0.5·targets + 0.5·days/30. Owner chose "toda España". Never run the job locally with the real key.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).
 - **Spanish names**: `api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es` works without key and
@@ -51,6 +58,7 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
 ## Files
 
 - `index.html`, `style.css`, `app.js` — the app (CSV parsing, rendering, storage, postMessage receiver).
+- `scripts/fetch_recent.py`, `scripts/DATA_README.md`, `.github/workflows/recent.yml` — daily recent-sightings job.
 - `bookmarklet.js` — bookmarklet source + `EbirdBookmarklet.build(appUrl, ebirdOrigin?)`.
 - `test/fake_ebird.py`, `test/fake-ebird.html`, `test/sample-lifelist.csv` — local fake ebird.org (life list +
   synthetic Targets page; never commit real eBird pages) to test the bookmarklet end to end (`.claude/launch.json` starts app on :8000 and fake eBird on :8001).

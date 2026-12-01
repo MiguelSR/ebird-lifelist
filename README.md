@@ -60,6 +60,31 @@ Limits: there is no keyless way to get *recent* (last days) observations around 
 API needs a key even with a session, and region pages are behind an anti-bot check — so "near me"
 means a region and "recent" means "this time of year".
 
+### Recent sightings (Spain, daily)
+
+`.github/workflows/recent.yml` runs daily (05:23 UTC, or by hand from the Actions tab) and runs
+`scripts/fetch_recent.py` with the owner's eBird API key from the repository secret `EBIRD_API_KEY`
+(sent only in the `x-ebirdapitoken` header to api.ebird.org, never printed or committed). For every
+Spanish province (`/ref/region/list/subnational2/ES`) it asks which species were reported on each of
+the last 30 days (`/data/obs/{province}/historic/{y}/{m}/{d}`; subspecies groups roll up to the
+species via the taxonomy's `REPORT_AS`) and publishes only a derived count — "species X was reported
+on N of the last 30 days" — to the single-commit `data` branch:
+
+- `recent/index.json`: provinces with name and bounding box;
+- `recent/<province>.json`: `{code, name, updated, window, daysCovered, species: {code: days}, terms}`.
+
+The per-day lists needed to roll the window forward stay in the Actions cache (not published), so a
+normal run makes ~4 API calls per province (yesterday + 2 days re-checked for late submissions + the
+list); the first run backfills 30 days (~1,600 calls, ~15 min). The app reads the files from
+`raw.githubusercontent.com` (CORS-enabled). "📍 Usar mi ubicación" picks the province whose bounding
+box contains you (smallest if several); the coordinates never leave the browser.
+
+When both sources exist the score is `0.5 × Targets score + 0.5 × days/30`; with one source, that
+one. Species seen recently but absent from Targets for this season get the badge "Poco habitual".
+
+Note: GitHub disables scheduled workflows in public repos after 60 days without repository activity;
+re-enable it from the Actions tab if that happens.
+
 Each card adds the Spanish name, scientific name and family from the eBird taxonomy (below) and a
 photo + short text from Wikipedia (`{es,en}.wikipedia.org/api/rest_v1/page/summary/<scientific
 name>`, CORS-enabled, keyless; Spanish first, English fallback), with links to eBird and Wikipedia.
@@ -80,8 +105,9 @@ Per the [eBird API Terms of Use](https://www.birds.cornell.edu/home/ebird-api-te
 [eBird Data Access Terms](https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use/): use is
 non-commercial; API keys are personal and must not be shared; eBird data must not be published "in
 their original format" on a website (derived data only, under the same terms, with attribution). That
-is why this app ships no key and publishes no eBird data: everything is fetched by each user, with
-their own session, into their own browser.
+is why the app ships no key: personal data is fetched by each user, with their own session, into their
+own browser, and the only eBird-derived data we publish is the per-province day counts above (no
+observation details), with attribution and the same terms.
 
 ### Spanish common names
 
@@ -116,7 +142,13 @@ python3 test/fake_ebird.py 8001      # a fake ebird.org for the bookmarklet
 built for its origin, `/login` / `/logout` to toggle a session cookie, `/lifelist` returning
 `test/sample-lifelist.csv` (or a CSV path passed as second argument) and `/targets` returning a
 synthetic Target Species page with made-up frequencies (both 302 without session). Never commit real
-eBird pages or exports. When
+eBird pages or exports. The fake server also mimics the API endpoints used by the daily job and serves
+its output under `/recent/`:
+
+```bash
+EBIRD_API_KEY=fake python3 scripts/fetch_recent.py --state test/local/state --out test/local/out \
+  --api-base http://localhost:8001/v2 --taxonomy-url 'http://localhost:8001/v2/ref/taxonomy/ebird?fmt=csv'
+``` When
 the app runs on `localhost`, it also accepts messages from other `localhost` origins; in production
 only `https://ebird.org` is trusted. Put real exports in `test/local/` (git-ignored).
 
