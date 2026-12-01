@@ -40,16 +40,16 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
 - **eBird terms** (read 2026-12-01): non-commercial websites OK; keys personal, never shared; no publishing eBird
   data "in original format" on a website (derived data only, same terms, attribution); encrypting doesn't change that.
   Hence no raw snapshot on Pages.
-- **Recent sightings (Spain)**: daily GitHub Actions job (`.github/workflows/recent.yml`, `scripts/fetch_recent.py`,
-  stdlib only) uses the owner's key from repo secret `EBIRD_API_KEY` server-side; per province, species reported
-  per day for the last 30 days via `/data/obs/{prov}/historic/y/m/d` (one record per species/day). Publishes only
-  derived `{species: days_seen}` per province + index with bounds to the force-pushed `data` branch; per-day state
-  lives in the Actions cache (not published). App reads `raw.githubusercontent.com/MiguelSR/ebird-lifelist/data/recent/`
-  (localhost: fake server `/recent/`). Geolocation → province by bounding box, client-side only.
-  Ranking (owner's request: not tied 1:1 to eBird regions): per species, best province by
-  (days/daysCovered) × exp(-km/travelRadius), radius 25/50/100/200 km (default 50); distance = mean of
-  distance to bbox edge and to bbox centre, from rounded geolocation (localStorage only) or zone centre.
-  Targets only adds historical frequency + tie-break; fallback when no recent data. Data: `recent/all.json`. Owner chose "toda España". Never run the job locally with the real key.
+- **Recent sightings grid (Spain)**: daily GitHub Actions job (`.github/workflows/recent.yml`, `scripts/fetch_grid.py`,
+  stdlib only) uses the owner's key from repo secret `EBIRD_API_KEY` server-side. `/data/obs/ES/recent?back=30`
+  (species list, ~430) then `/data/obs/ES/recent/{sp}?back=30` per species (one record per location, with lat/lng,
+  `locationPrivate`). Binned into 0.1° cells; publishes only per-cell {locations, days since latest} + label of the
+  most-reported public hotspot, as `recent/grid.json` on the force-pushed `data` branch. Never publish coordinates or
+  private locations (terms + privacy). eBird returns 429 above ~1 call/s with this key; keep PAUSE ≥ 1 s.
+  App: per species, best cell by ease (cell + 8 neighbours) × exp(-km/travelRadius); alternatives ≥ 20 km apart.
+  Owner chose all of Spain and not tying recommendations to eBird regions. Never run the job locally with the real key.
+- **Next (owner asked)**: one-off historical backfill of monthly frequency per province (historic endpoint per
+  province-day, ~2 years ≈ 35k calls in resumable ≤6 h chunks), then daily increments; combine with the grid.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).
 - **Spanish names**: `api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es` works without key and
@@ -61,7 +61,7 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
 ## Files
 
 - `index.html`, `style.css`, `app.js` — the app (CSV parsing, rendering, storage, postMessage receiver).
-- `scripts/fetch_recent.py`, `scripts/DATA_README.md`, `.github/workflows/recent.yml` — daily recent-sightings job.
+- `scripts/fetch_grid.py`, `scripts/DATA_README.md`, `.github/workflows/recent.yml` — daily recent-sightings grid job.
 - `bookmarklet.js` — bookmarklet source + `EbirdBookmarklet.build(appUrl, ebirdOrigin?)`.
 - `test/fake_ebird.py`, `test/fake-ebird.html`, `test/sample-lifelist.csv` — local fake ebird.org (life list +
   synthetic Targets page; never commit real eBird pages) to test the bookmarklet end to end (`.claude/launch.json` starts app on :8000 and fake eBird on :8001).

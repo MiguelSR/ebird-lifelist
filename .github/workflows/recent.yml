@@ -1,7 +1,7 @@
-# Daily derived "recently seen" summary per Spanish province, from the eBird API.
+# Daily derived ~10 km grid of recent sightings in Spain, from the eBird API.
 # Uses the owner's key (secret EBIRD_API_KEY) server-side only; publishes only
-# per-species day counts (no observation details) to the `data` branch, which
-# the app reads from raw.githubusercontent.com. See scripts/fetch_recent.py.
+# per-cell counts (no coordinates or observation details) to the `data` branch,
+# which the app reads from raw.githubusercontent.com. See scripts/fetch_grid.py.
 name: Recent sightings
 
 on:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
 
@@ -27,8 +27,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # Per-day species lists are kept in the Actions cache (not published), so
-      # each run only asks eBird for the newest days.
+      # Province names/bounds are cached so they are only fetched once.
       - name: Restore state
         uses: actions/cache/restore@v4
         with:
@@ -39,7 +38,7 @@ jobs:
       - name: Fetch from eBird
         env:
           EBIRD_API_KEY: ${{ secrets.EBIRD_API_KEY }}
-        run: python3 -I scripts/fetch_recent.py --state state --out out --countries ES
+        run: python3 -I scripts/fetch_grid.py --state state --out out
 
       - name: Save state
         if: always() && hashFiles('state/**') != ''

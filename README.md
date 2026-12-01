@@ -60,45 +60,44 @@ Limits: there is no keyless way to get *recent* (last days) observations around 
 API needs a key even with a session, and region pages are behind an anti-bot check — so "near me"
 means a region and "recent" means "this time of year".
 
-### Recent sightings (Spain, daily)
+### Recent sightings grid (Spain, daily)
 
 `.github/workflows/recent.yml` runs daily (05:23 UTC, or by hand from the Actions tab) and runs
-`scripts/fetch_recent.py` with the owner's eBird API key from the repository secret `EBIRD_API_KEY`
-(sent only in the `x-ebirdapitoken` header to api.ebird.org, never printed or committed). For every
-Spanish province (`/ref/region/list/subnational2/ES`) it asks which species were reported on each of
-the last 30 days (`/data/obs/{province}/historic/{y}/{m}/{d}`; subspecies groups roll up to the
-species via the taxonomy's `REPORT_AS`) and publishes only a derived count — "species X was reported
-on N of the last 30 days" — to the single-commit `data` branch:
+`scripts/fetch_grid.py` with the owner's eBird API key from the repository secret `EBIRD_API_KEY`
+(sent only in the `x-ebirdapitoken` header to api.ebird.org, never printed or committed):
 
-- `recent/index.json`: provinces with name and bounding box;
-- `recent/<province>.json`: `{code, name, updated, window, daysCovered, species: {code: days}, terms}`;
-- `recent/all.json`: everything in one file for the app — `regions: [{code, name, bounds, daysCovered}]`
-  and `species: {code: [[region index, days], ...]}`.
+1. `/data/obs/ES/recent?back=30` → the ~430 species reported in Spain in the last 30 days;
+2. for each, `/data/obs/ES/recent/{species}?back=30` → the latest report at every location
+   (e.g. ~3,400 locations for Spotless Starling), with coordinates and whether it is a personal
+   location;
+3. locations are binned into 0.1° × 0.1° cells (~11 × 9 km) and only per-cell counts are published:
+   number of locations with reports and days since the latest one. Each cell is labelled with its
+   most-reported **public** hotspot. No coordinates, observers, counts or checklists are published,
+   and personal locations only add to the counts.
 
-The per-day lists needed to roll the window forward stay in the Actions cache (not published), so a
-normal run makes ~4 API calls per province (yesterday + 2 days re-checked for late submissions + the
-list); the first fill-in of 30 days needs ~1,500 calls. Each run stops fetching after 45 minutes and publishes
-what it has (provinces with `daysCovered` < 30 are partial; the app uses `daysCovered`), so when the
-eBird API is slow (we saw 3–17 s per call and some 500/502s) the fill-in takes a few runs. The app reads `all.json` from `raw.githubusercontent.com` (CORS-enabled).
+Output on the single-commit `data` branch: `recent/grid.json` (`{updated, window, cell, regions:
+[{code, name, bounds}], cells: {"i,j": [hotspot name, locId]}, species: {code: [[i, j, locations,
+days since latest], ...]}}`, ~1 MB). ~430 calls/day, 1 s apart (eBird answers 429 if faster); each
+run stops after 50 minutes and publishes what it has. Province names/bounds (used only to centre a
+typed zone) are cached in the Actions cache.
 
 #### Ranking: the best place to go for each species
 
-Recommendations are not tied to one eBird region. For every species not in your life list and every
-province where it was reported:
+Recommendations are not tied to eBird regions. For every species not in your life list and every
+grid cell where it was reported:
 
 ```
-ease(p)      = days reported in p in the last 30 days / days covered
-closeness(p) = exp(-distance(you, p) / travel radius)        travel radius: 25 / 50 / 100 / 200 km
-score        = max over provinces of ease × closeness  → scaled to 0–100
+ease(cell)      = (1 − e^(−locations/3)) × e^(−days since latest/15)   (cell + 8 neighbours, ~30 km)
+closeness(cell) = e^(−km to the cell centre / travel radius)            radius: 25 / 50 / 100 / 200 km
+score           = max over cells of ease × closeness  → scaled to 0–100
 ```
 
-So an easy species one province away beats a rarity seen once near you, and the card says where to go
-("Mejor opción: Málaga (a 60 km): vista 25 de 30 días", plus up to two alternatives). Distance is
-measured from your location ("📍 Usar mi ubicación", rounded to ~1 km and kept only in this browser)
-or, without it, from the centre of the zone you typed. Provinces are known only by their bounding
-box, so the distance is the mean of the distance to the box edge and to its centre. Targets data
-(when you used the bookmarklet) is shown on the card and breaks ties; without recent data the ranking
-falls back to the Targets score described above.
+So an easy species a bit further away beats a rarity seen once nearby, and the card says where to go
+("Mejor opción: a 15 km, zona de <hotspot>: 3 lugares con citas…", linking to the hotspot), plus up to
+two alternatives at least 20 km apart. Distance is measured from your location ("📍 Usar mi
+ubicación", rounded to ~1 km and kept only in this browser) or, without it, from the centre of the
+zone you typed. Targets data (when you used the bookmarklet) is shown on the card and breaks ties;
+without grid data the ranking falls back to the Targets score described above.
 
 Note: GitHub disables scheduled workflows in public repos after 60 days without repository activity;
 re-enable it from the Actions tab if that happens.
@@ -124,8 +123,8 @@ Per the [eBird API Terms of Use](https://www.birds.cornell.edu/home/ebird-api-te
 non-commercial; API keys are personal and must not be shared; eBird data must not be published "in
 their original format" on a website (derived data only, under the same terms, with attribution). That
 is why the app ships no key: personal data is fetched by each user, with their own session, into their
-own browser, and the only eBird-derived data we publish is the per-province day counts above (no
-observation details), with attribution and the same terms.
+own browser, and the only eBird-derived data we publish is the per-cell counts above (no coordinates
+or observation details), with attribution and the same terms.
 
 ### Spanish common names
 
@@ -164,7 +163,7 @@ eBird pages or exports. The fake server also mimics the API endpoints used by th
 its output under `/recent/`:
 
 ```bash
-EBIRD_API_KEY=fake python3 scripts/fetch_recent.py --state test/local/state --out test/local/out \
+EBIRD_PAUSE=0 EBIRD_API_KEY=fake python3 scripts/fetch_grid.py --out test/local/out --state test/local/gstate \
   --api-base http://localhost:8001/v2 --taxonomy-url 'http://localhost:8001/v2/ref/taxonomy/ebird?fmt=csv'
 ``` When
 the app runs on `localhost`, it also accepts messages from other `localhost` origins; in production

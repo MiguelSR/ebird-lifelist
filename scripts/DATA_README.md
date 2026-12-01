@@ -3,9 +3,12 @@
 Generated daily by `.github/workflows/recent.yml` on the `main` branch; this branch is replaced on
 every run.
 
-`recent/<region>.json`: for each eBird species code, on how many of the last `window` days (before
-`updated`) the species was reported in that province, according to the eBird API. `recent/index.json`
-lists the regions with their bounding boxes. No observation details are included.
+`recent/grid.json`: Spain split into 0.1° × 0.1° cells (~11 × 9 km). For each eBird species code
+reported in Spain in the last `window` days (before `updated`), the cells where it was reported, with
+the number of distinct locations and the days since the latest report. Cells are labelled with their
+most-reported public eBird hotspot. No coordinates, observers, counts or checklists are included, and
+personal locations only contribute to the counts. `regions` lists the provinces with their bounding
+boxes.
 
 Derived from eBird data (https://ebird.org), Cornell Lab of Ornithology. Subject to the
 [eBird Data Access Terms of Use](https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use/):

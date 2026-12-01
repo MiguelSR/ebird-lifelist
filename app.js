@@ -15,7 +15,7 @@
   var TAXO_KEY = 'ebird-lifelist:taxo';
   var WIKI_KEY = 'ebird-lifelist:wiki';
   var LIFELIST_PATH = '/lifelist?r=world&time=life&fmt=csv';
-  var RECENT_KEY = 'ebird-lifelist:recent-all';
+  var RECENT_KEY = 'ebird-lifelist:grid';
   var ORIGIN_KEY = 'ebird-lifelist:origin';
   // Derived daily "recently seen" files built by .github/workflows/recent.yml
   // (data branch). Locally, test/fake_ebird.py serves the test output.
@@ -203,7 +203,7 @@
     targets: load(TARGETS_KEY), // see importTargets()
     taxo: load(TAXO_KEY) || {}, // speciesCode -> [sci, spanish, english, familySci]
     wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
-    all: load(RECENT_KEY), // all.json from the daily job: {updated, regions[], species{code: [[i, days]]}, fetchedAt}
+    all: load(RECENT_KEY), // grid.json from the daily job (see scripts/fetch_grid.py) + fetchedAt
     origin: load(ORIGIN_KEY), // {lat, lng} from geolocation (rounded), only in this browser
     targetsShown: 24,
     query: ''
@@ -463,11 +463,11 @@
   }
 
   // ---------------------------------------------------------------- recent sightings (all provinces)
-  /** Load all.json from the daily job (cached for 6 h). */
+  /** Load grid.json from the daily job (cached for 6 h). */
   function loadAll(force) {
     var c = state.all;
     if (!force && c && Date.now() - new Date(c.fetchedAt) < 6 * 3600e3) return Promise.resolve();
-    return fetch(RECENT_BASE + 'all.json')
+    return fetch(RECENT_BASE + 'grid.json')
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) {
         d.fetchedAt = new Date().toISOString();
@@ -483,17 +483,6 @@
   }
   function km(dLat, dLng, lat) {
     return Math.sqrt(Math.pow(dLat * 111.2, 2) + Math.pow(dLng * 111.2 * Math.cos(lat * Math.PI / 180), 2));
-  }
-  /**
-   * Approximate travel distance (km) from a point to a province, known only by
-   * its bounding box: the mean of the distance to the box edge (0 inside) and to
-   * its centre, since birds are rarely right at the border.
-   */
-  function distanceToBox(b, lat, lng) {
-    if (!b) return Infinity;
-    var edge = km(Math.max(b.minY - lat, 0, lat - b.maxY), Math.max(b.minX - lng, 0, lng - b.maxX), lat);
-    var centre = km((b.minY + b.maxY) / 2 - lat, (b.minX + b.maxX) / 2 - lng, lat);
-    return (edge + centre) / 2;
   }
   /** Province whose bounding box contains the point (smallest box if several). */
   function regionForPoint(regions, lat, lng) {
@@ -556,36 +545,49 @@
     return set;
   }
   /**
-   * Rank the species you still need by the best place to go for each:
-   *   ease(p)      = days seen in province p in the last 30 days / days covered
-   *   closeness(d) = exp(-d / travel radius)   (d = km from you to province p)
-   *   score        = max over provinces of ease × closeness, scaled to 0–100
+   * Rank the species you still need by the best place to go for each, using the
+   * daily ~10 km grid of recent sightings (grid.json):
+   *   ease(cell)      = (1 − e^(−locations/3)) × e^(−days since latest/15), counting the
+   *                     cell and its 8 neighbours (~30 × 30 km) to smooth out small cells
+   *   closeness(cell) = e^(−km to the cell centre / travel radius)
+   *   score           = max over cells of ease × closeness, scaled to 0–100
    * Targets (eBird "Target species", via the bookmarklet) only adds the
-   * historical frequency to the card and breaks ties. Without recent data it
+   * historical frequency to the card and breaks ties. Without grid data it
    * falls back to the Targets score.
    */
   function recommendations() {
-    var A = state.all, O = A && originPoint();
+    var G = state.all, O = G && G.cell && originPoint();
     var targets = {};
     if (state.targets) state.targets.species.forEach(function (t) { targets[t.code] = t; });
-    if (!A || !O) {
+    if (!G || !O) {
       return { list: state.targets ? state.targets.species.slice() : [], mode: 'targets' };
     }
-    var travel = state.prefs.travelKm || 50, seen = lifeSciSet(), list = [];
-    var dist = A.regions.map(function (r) { return distanceToBox(r.bounds, O.lat, O.lng); });
-    Object.keys(A.species).forEach(function (code) {
+    var travel = state.prefs.travelKm || 50, seen = lifeSciSet(), list = [], cell = G.cell;
+    Object.keys(G.species).forEach(function (code) {
       var tx = state.taxo[code];
       if (!tx || !tx[0] || seen[tx[0]]) return; // name unknown yet, or already in the life list
-      var places = A.species[code].map(function (e) {
-        var r = A.regions[e[0]], covered = r.daysCovered || A.window;
-        var ease = covered ? e[1] / covered : 0;
-        return {
-          region: r, km: dist[e[0]], inside: boxContains(r.bounds, O.lat, O.lng) && !!state.origin,
-          days: e[1], covered: covered, value: ease * Math.exp(-dist[e[0]] / travel)
-        };
-      }).filter(function (p) { return p.covered > 0; });
+      var byKey = {};
+      G.species[code].forEach(function (e) { byKey[e[0] + ',' + e[1]] = e; });
+      var places = G.species[code].map(function (e) {
+        var locs = 0, age = Infinity;
+        for (var di = -1; di <= 1; di++) for (var dj = -1; dj <= 1; dj++) {
+          var n = byKey[(e[0] + di) + ',' + (e[1] + dj)];
+          if (n) { locs += n[2]; age = Math.min(age, n[3]); }
+        }
+        var lat = (e[0] + 0.5) * cell, lng = (e[1] + 0.5) * cell;
+        var d = km(lat - O.lat, lng - O.lng, O.lat);
+        var ease = (1 - Math.exp(-locs / 3)) * Math.exp(-age / 15);
+        return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: e[3], ease: ease, value: ease * Math.exp(-d / travel) };
+      });
       if (!places.length) return;
       places.sort(function (a, b) { return b.value - a.value; });
+      // Alternatives: the best places at least 20 km away from the ones already chosen.
+      var chosen = [places[0]];
+      for (var k = 1; k < places.length && chosen.length < 3; k++) {
+        var p = places[k];
+        if (chosen.every(function (c) { return km(p.lat - c.lat, p.lng - c.lng, p.lat) >= 20; })) chosen.push(p);
+      }
+      places = chosen;
       var t = targets[code] || {};
       list.push({ code: code, en: t.en || tx[2] || '', fNow: t.fNow, seasonal: t.seasonal, raw: places[0].value, places: places });
     });
@@ -595,19 +597,34 @@
     return { list: list, mode: 'places', origin: O };
   }
 
-  function fmtKm(km) {
-    return 'a ' + (km < 10 ? km.toFixed(0) : Math.round(km / 5) * 5) + ' km';
+  function fmtKm(d) {
+    return d < 3 ? 'muy cerca' : 'a ' + (d < 10 ? d.toFixed(0) : Math.round(d / 5) * 5) + ' km';
+  }
+  function fmtAge(days) {
+    return days <= 0 ? 'hoy' : days === 1 ? 'ayer' : 'hace ' + days + ' días';
+  }
+  /** "a 15 km, cerca de <hotspot>" — the label is the cell's most-reported public hotspot. */
+  function placeName(p, link) {
+    var label = state.all.cells && state.all.cells[p.key];
+    var where = fmtKm(p.km);
+    if (!label) return where;
+    var name = esc(label[0]);
+    return where + ', zona de ' + (link
+      ? '<a href="https://ebird.org/hotspot/' + encodeURIComponent(label[1]) + '" target="_blank" rel="noopener">' + name + '</a>'
+      : name);
   }
   function placeLine(p) {
-    return '<strong>' + esc(p.region.name) + '</strong> (' + (p.inside ? 'tu provincia' : fmtKm(p.km)) + '): vista ' +
-      p.days + ' de ' + p.covered + ' días';
+    return '<strong>' + placeName(p, true) + '</strong>: ' + p.locs + (p.locs === 1 ? ' lugar' : ' lugares') +
+      ' con citas en esa zona' + (p.areaLocs > p.locs ? ' (' + p.areaLocs + ' en los alrededores)' : '') +
+      ', la última ' + fmtAge(p.age);
   }
 
   function birdCard(t) {
     var tx = state.taxo[t.code] || [];
     var sci = tx[0] || '', es = tx[1] || '', en = t.en || tx[2] || '';
     var name = (state.prefs.esNames && es) || en || es || t.code;
-    var region = t.places ? t.places[0].region.code : targetRegion();
+    var bestReg = t.places && state.all.regions && regionForPoint(state.all.regions, t.places[0].lat, t.places[0].lng);
+    var region = bestReg ? bestReg.code : targetRegion();
     var badges = '';
     if (t.seasonal >= 1.5) badges += ' <span class="badge season" title="Su frecuencia ahora es ' + t.seasonal.toFixed(1).replace('.', ',') + ' veces la media del año">De temporada</span>';
     var w = state.wiki[sci];
@@ -622,12 +639,12 @@
     }
     if (t.places) {
       var best = t.places[0];
-      stats = '<div class="freq"><div class="freq-bar recent"><span style="width:' + Math.round(100 * best.days / best.covered) + '%"></span></div>' +
+      stats = '<div class="freq"><div class="freq-bar recent"><span style="width:' + Math.round(100 * best.ease) + '%"></span></div>' +
         '<div class="freq-text">Mejor opción: ' + placeLine(best) + '</div></div>' + stats;
       var others = t.places.slice(1, 3).filter(function (p) { return p.value > best.value * 0.25; });
       if (others.length) {
         stats += '<div class="freq-text muted">También: ' + others.map(function (p) {
-          return esc(p.region.name) + ' (' + (p.inside ? 'tu provincia' : fmtKm(p.km)) + ', ' + p.days + '/' + p.covered + ' días)';
+          return placeName(p, false) + ' (' + p.areaLocs + (p.areaLocs === 1 ? ' lugar' : ' lugares') + ')';
         }).join(' · ') + '</div>';
       }
     }
@@ -671,8 +688,8 @@
     }
     var parts = [];
     if (rec.mode === 'places') {
-      parts.push('avistamientos de los últimos ' + state.all.window + ' días en ' + state.all.regions.length +
-        ' provincias hasta el ' + fmtDate(state.all.updated) + ', distancias desde ' + rec.origin.label);
+      parts.push('avistamientos de los últimos ' + state.all.window + ' días en España (cuadrícula de unos 10 km) hasta el ' +
+        fmtDate(state.all.updated) + ', distancias desde ' + rec.origin.label);
     } else if (state.all) {
       parts.push('elige una zona de España o usa tu ubicación para incluir los avistamientos recientes');
     }
@@ -1038,6 +1055,7 @@
     if (stored && stored.species && stored.species.length) state.data = stored;
     render();
     ensureTaxonomy();
+    ['ebird-lifelist:recent', 'ebird-lifelist:recent-all'].forEach(remove); // older data formats
     loadAll(false);
     connectToBookmarklet();
   }

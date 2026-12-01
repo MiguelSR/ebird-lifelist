@@ -93,6 +93,25 @@ def fake_api(path, query):
     if parts[:3] == ["ref", "region", "info"]:
         name, bounds = FAKE_REGIONS[parts[3]]
         return {"result": name, "code": parts[3], "bounds": bounds}
+    if parts[:3] == ["data", "obs", "ES"] and parts[3:4] == ["recent"]:
+        # Recent observations in Spain: species list, or one record per location for a species.
+        spp = ["sposta1", "eurmag1", "redkit1", "comcra", "boneag2", "redwin1", "duck"]
+        if len(parts) == 4:
+            return [{"speciesCode": c, "lat": 37.2, "lng": -3.6, "obsDt": "2026-11-30 10:00"} for c in spp]
+        code, out = parts[4], []
+        # Made-up locations around Granada (37.18,-3.60) and Málaga (36.72,-4.42).
+        n = {"sposta1": 40, "eurmag1": 25, "redkit1": 6, "comcra": 8, "boneag2": 2, "redwin1": 12, "redwin": 12, "duck": 9}.get(code, 0)
+        for k in range(n):
+            h = int(hashlib.md5(f"{code}{k}".encode()).hexdigest(), 16)
+            base = (37.18, -3.60) if k % 3 else (36.72, -4.42)
+            if code == "comcra":
+                base = (37.05, -3.10)  # cranes only east of Granada
+            out.append({
+                "speciesCode": code, "locId": f"L{h % 100000}", "locName": f"Fake spot {h % 7}",
+                "lat": base[0] + (h % 40 - 20) / 100, "lng": base[1] + (h // 40 % 40 - 20) / 100,
+                "obsDt": f"2026-11-{1 + h % 30:02d} 09:00", "locationPrivate": bool(h % 4 == 0),
+            })
+        return out
     if parts[:2] == ["data", "obs"] and len(parts) == 7 and parts[3] == "historic":
         region, day = parts[2], "-".join(parts[4:])
         out = []
