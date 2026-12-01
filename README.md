@@ -85,9 +85,10 @@ typed zone) are cached in the Actions cache.
 
 `.github/workflows/seasonal.yml` / `scripts/fetch_seasonal.py`: for every province and every day of
 the last 2 years, `/data/obs/{province}/historic/{y}/{m}/{d}` (one record per species reported that
-day). Publishes `recent/seasonal.json` — per province, species and calendar month, on how many of the
-covered days it was reported (`{updated, years, regions: [code], covered: [[days per month]],
-species: {code: [[region index, month, days]]}}`). The first fill-in is ~35,000 calls; it is
+day). Publishes `recent/seasonal-01.json` … `seasonal-12.json` (one per calendar month, so the app
+only downloads the current one) — per province and species, on how many covered days of that month,
+and of the whole period, it was reported (`{updated, years, month, regions: [code], covered: [[days
+in month, days in period]], species: {code: [[region index, days in month, days in period]]}}`). The first fill-in is ~35,000 calls; it is
 resumable (per-day lists in the Actions cache), runs every 6 hours for up to 3.5 h, and starts with
 the current and next month so it is useful early. Afterwards each run only adds the new days.
 

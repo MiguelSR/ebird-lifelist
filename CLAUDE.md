@@ -50,8 +50,8 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   Owner chose all of Spain and not tying recommendations to eBird regions. Never run the job locally with the real key.
 - **Seasonal frequency** (owner: 2 years, every day): `scripts/fetch_seasonal.py` + `.github/workflows/seasonal.yml`,
   historic endpoint per province-day, ~35k calls, resumable 3.5 h chunks every 6 h (state in Actions cache,
-  current+next month first), then daily increments. Output `recent/seasonal.json` (days reported per province ×
-  species × month, plus days covered). Both workflows share concurrency group `ebird-api`; publish via
+  current+next month first), then daily increments. Output `recent/seasonal-MM.json`, one per month (days reported
+  per province × species in that month and in the whole period, plus days covered). Both workflows share concurrency group `ebird-api`; publish via
   `scripts/publish_data.sh`, which merges into the `data` branch.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).

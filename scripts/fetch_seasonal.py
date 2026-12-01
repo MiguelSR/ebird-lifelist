@@ -20,9 +20,11 @@ only in the `x-ebirdapitoken` header; never printed or written).
 Usage:
   EBIRD_API_KEY=... python3 scripts/fetch_seasonal.py --state state --out out [--budget SECONDS]
 
-Output: out/recent/seasonal.json
-  {updated, years, regions: [code, ...], covered: [[days covered per month 1..12], ...per region],
-   species: {code: [[region index, month 1..12, days reported], ...]}, terms}
+Output: out/recent/seasonal-01.json … seasonal-12.json, one per calendar month (the app
+only downloads the current one):
+  {updated, years, month, regions: [code, ...],
+   covered: [[days covered in that month, days covered in the whole period], ...per region],
+   species: {code: [[region index, days reported in that month, days reported in the period], ...]}, terms}
 """
 import argparse
 import datetime as dt
@@ -108,25 +110,25 @@ def main():
     for code in codes:
         common.write_json(os.path.join(state_dir, f"{code}.json"), {"days": state[code]})
 
-    covered, species = [], {}
+    cov_month = [[0] * 12 for _ in codes]
+    counts = {}  # (species, region index) -> [days per month 1..12]
     for idx, code in enumerate(codes):
-        cov = [0] * 12
-        counts = {}
         for iso, spp in state[code].items():
-            m = int(iso[5:7])
-            cov[m - 1] += 1
-            for s in spp:
-                counts[(s, m)] = counts.get((s, m), 0) + 1
-        covered.append(cov)
-        for (s, m), n in counts.items():
-            species.setdefault(s, []).append([idx, m, n])
-
-    common.write_json(os.path.join(args.out, "recent", "seasonal.json"), {
-        "updated": today.isoformat(), "years": args.years,
-        "regions": codes, "covered": covered,
-        "species": {s: sorted(v) for s, v in species.items()},
-        "terms": common.TERMS,
-    })
+            m = int(iso[5:7]) - 1
+            cov_month[idx][m] += 1
+            for sp in spp:
+                counts.setdefault((sp, idx), [0] * 12)[m] += 1
+    for m in range(12):
+        species = {}
+        for (sp, idx), per_month in counts.items():
+            if per_month[m]:
+                species.setdefault(sp, []).append([idx, per_month[m], sum(per_month)])
+        common.write_json(os.path.join(args.out, "recent", f"seasonal-{m + 1:02d}.json"), {
+            "updated": today.isoformat(), "years": args.years, "month": m + 1, "regions": codes,
+            "covered": [[cov_month[i][m], sum(cov_month[i])] for i in range(len(codes))],
+            "species": {sp: sorted(v) for sp, v in species.items()},
+            "terms": common.TERMS,
+        })
     total = len(codes) * len(days)
     have = sum(len(v) for v in state.values())
     print(f"{fetched} province-days fetched this run, {failures} failed; coverage {have}/{total} "

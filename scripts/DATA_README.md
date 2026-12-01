@@ -10,9 +10,9 @@ most-reported public eBird hotspot. No coordinates, observers, counts or checkli
 personal locations only contribute to the counts. `regions` lists the provinces with their bounding
 boxes.
 
-`recent/seasonal.json`: for each province, eBird species code and calendar month, on how many of the
-covered days of the last 2 years the species was reported in the province (`covered` gives the days
-covered per province and month). No observation details are included.
+`recent/seasonal-MM.json` (one per calendar month): for each province and eBird species code, on how
+many covered days of that month, and of the whole last 2 years, the species was reported in the
+province (`covered` gives the days covered). No observation details are included.
 
 Derived from eBird data (https://ebird.org), Cornell Lab of Ornithology. Subject to the
 [eBird Data Access Terms of Use](https://www.birds.cornell.edu/home/ebird-data-access-terms-of-use/):
