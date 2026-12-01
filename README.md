@@ -75,7 +75,9 @@ on N of the last 30 days" — to the single-commit `data` branch:
 
 The per-day lists needed to roll the window forward stay in the Actions cache (not published), so a
 normal run makes ~4 API calls per province (yesterday + 2 days re-checked for late submissions + the
-list); the first run backfills 30 days (~1,600 calls, ~15 min). The app reads the files from
+list); the first fill-in of 30 days needs ~1,500 calls. Each run stops fetching after 45 minutes and publishes
+what it has (provinces with `daysCovered` < 30 are partial; the app uses `daysCovered`), so when the
+eBird API is slow (we saw 3–17 s per call and some 500/502s) the fill-in takes a few runs. The app reads the files from
 `raw.githubusercontent.com` (CORS-enabled). "📍 Usar mi ubicación" picks the province whose bounding
 box contains you (smallest if several); the coordinates never leave the browser.
 
