@@ -12,8 +12,9 @@ on:
 permissions:
   contents: write
 
+# Shared with seasonal.yml: never two jobs using the eBird key at the same time.
 concurrency:
-  group: recent-sightings
+  group: ebird-api
   cancel-in-progress: false
 
 jobs:
@@ -50,13 +51,4 @@ jobs:
       - name: Publish to the data branch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cp scripts/DATA_README.md out/README.md
-          cd out
-          git init -q -b data
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Recent sightings $(date -u +%F)"
-          # Single-commit branch, replaced on every run (no history growth).
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+        run: scripts/publish_data.sh

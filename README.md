@@ -81,6 +81,20 @@ days since latest], ...]}}`, ~1 MB). ~430 calls/day, 1.5 s apart, slowing down 1
 run stops after 50 minutes and publishes what it has. Province names/bounds (used only to centre a
 typed zone) are cached in the Actions cache.
 
+### Seasonal frequency (Spain, 2 years)
+
+`.github/workflows/seasonal.yml` / `scripts/fetch_seasonal.py`: for every province and every day of
+the last 2 years, `/data/obs/{province}/historic/{y}/{m}/{d}` (one record per species reported that
+day). Publishes `recent/seasonal.json` — per province, species and calendar month, on how many of the
+covered days it was reported (`{updated, years, regions: [code], covered: [[days per month]],
+species: {code: [[region index, month, days]]}}`). The first fill-in is ~35,000 calls; it is
+resumable (per-day lists in the Actions cache), runs every 6 hours for up to 3.5 h, and starts with
+the current and next month so it is useful early. Afterwards each run only adds the new days.
+
+Both workflows share the `ebird-api` concurrency group (never two jobs on the key at once) and
+publish through `scripts/publish_data.sh`, which keeps the other job's files on the `data` branch.
+GitHub Actions is free and unmetered for public repos; jobs are limited to 6 h, hence the chunks.
+
 #### Ranking: the best place to go for each species
 
 Recommendations are not tied to eBird regions. For every species not in your life list and every

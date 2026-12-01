@@ -48,8 +48,11 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   private locations (terms + privacy). eBird returns 429 around 1 call/s; PAUSE starts at 1.5 s and grows 1.5× per 429 (max 10 s).
   App: per species, best cell by ease (cell + 8 neighbours) × exp(-km/travelRadius); alternatives ≥ 20 km apart.
   Owner chose all of Spain and not tying recommendations to eBird regions. Never run the job locally with the real key.
-- **Next (owner asked)**: one-off historical backfill of monthly frequency per province (historic endpoint per
-  province-day, ~2 years ≈ 35k calls in resumable ≤6 h chunks), then daily increments; combine with the grid.
+- **Seasonal frequency** (owner: 2 years, every day): `scripts/fetch_seasonal.py` + `.github/workflows/seasonal.yml`,
+  historic endpoint per province-day, ~35k calls, resumable 3.5 h chunks every 6 h (state in Actions cache,
+  current+next month first), then daily increments. Output `recent/seasonal.json` (days reported per province ×
+  species × month, plus days covered). Both workflows share concurrency group `ebird-api`; publish via
+  `scripts/publish_data.sh`, which merges into the `data` branch.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).
 - **Spanish names**: `api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es` works without key and
@@ -61,7 +64,8 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
 ## Files
 
 - `index.html`, `style.css`, `app.js` — the app (CSV parsing, rendering, storage, postMessage receiver).
-- `scripts/fetch_grid.py`, `scripts/DATA_README.md`, `.github/workflows/recent.yml` — daily recent-sightings grid job.
+- `scripts/fetch_grid.py`, `scripts/fetch_seasonal.py`, `scripts/publish_data.sh`, `scripts/DATA_README.md`,
+  `.github/workflows/{recent,seasonal}.yml` — daily grid job and seasonal backfill/increments.
 - `bookmarklet.js` — bookmarklet source + `EbirdBookmarklet.build(appUrl, ebirdOrigin?)`.
 - `test/fake_ebird.py`, `test/fake-ebird.html`, `test/sample-lifelist.csv` — local fake ebird.org (life list +
   synthetic Targets page; never commit real eBird pages) to test the bookmarklet end to end (`.claude/launch.json` starts app on :8000 and fake eBird on :8001).
