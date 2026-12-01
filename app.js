@@ -747,15 +747,17 @@
           '<span class="chip ' + label[1] + '" title="Puntuación ' + t.score + ' de 100">' + label[0] + '</span></div>' +
         (seasonal ? '<div><span class="badge season">De temporada</span></div>' : '') +
         (where ? '<div class="bird-where">' + where + '</div>' : '') +
+        '<div class="bird-foot">' +
+        '<a class="ebird-link" href="https://ebird.org/species/' + encodeURIComponent(t.code) + '/' + encodeURIComponent(region) +
+          '" target="_blank" rel="noopener">Ficha en eBird ↗</a>' +
         '<details class="bird-more"><summary>Más</summary>' +
           more.map(function (m) { return '<p>' + m + '</p>'; }).join('') +
           '<p class="bird-extract">' + (w ? esc(w.extract) : '') + '</p>' +
           '<p class="bird-links">' +
-            '<a href="https://ebird.org/species/' + encodeURIComponent(t.code) + '/' + encodeURIComponent(region) + '" target="_blank" rel="noopener">Ficha en eBird</a>' +
             '<a href="https://ebird.org/map/' + encodeURIComponent(t.code) + '" target="_blank" rel="noopener">Mapa</a>' +
             '<a class="wiki-link" href="' + (w && w.url ? esc(w.url) : '#') + '" target="_blank" rel="noopener"' + (w && w.url ? '' : ' hidden') + '>Wikipedia</a>' +
           '</p>' +
-        '</details>' +
+        '</details></div>' +
       '</div></article>';
   }
 

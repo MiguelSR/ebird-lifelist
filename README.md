@@ -115,7 +115,8 @@ month than over the whole year in their province.
 
 Cards are deliberately minimal: photo, Spanish name, a label instead of the number ("Muy fácil" ≥ 70,
 "Fácil" 40–69, "Posible"), one line with where to go ("📍 Humedal de Padul · a 35 km · vista hoy") and
-everything else (names, alternatives, seasonal and Targets numbers, Wikipedia text, links) inside a
+a visible "Ficha en eBird" link, and everything else (names, alternatives, seasonal and Targets
+numbers, Wikipedia text, map and Wikipedia links) inside a
 "Más" disclosure. If a place much closer (≥ 10 km nearer) is at least 70 % as good, it is recommended
 instead of the top one.
 

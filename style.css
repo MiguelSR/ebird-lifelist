@@ -179,7 +179,9 @@ code { font-size: .9em; background: var(--badge); padding: 1px 5px; border-radiu
 .chip.medium { background: var(--ok); color: var(--text); }
 .bird-where { font-size: .92rem; }
 .bird-where a { font-weight: 600; }
-.bird-more { margin-top: auto; padding-top: 4px; font-size: .86rem; color: var(--muted); }
+.bird-foot { margin-top: auto; padding-top: 4px; position: relative; }
+.ebird-link { position: absolute; top: 4px; right: 0; font-size: .86rem; font-weight: 600; }
+.bird-more { font-size: .86rem; color: var(--muted); }
 .bird-more summary { cursor: pointer; color: var(--accent); font-weight: 600; width: max-content; }
 .bird-more p { margin: 6px 0 0; }
 .bird-more .bird-extract { -webkit-line-clamp: 6; }
