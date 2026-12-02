@@ -1,15 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Penguin head in profile, looking left, on the app's green. -->
-  <rect width="64" height="64" rx="14" fill="#2f7d4f"/>
-  <!-- head and neck -->
-  <path d="M22 64 C17 54 15 44 16 35 C17 19 28 9 40 9 C53 9 61 20 60 35 C59 47 55 56 53 64 Z" fill="#1b1f1d"/>
-  <!-- white face and throat -->
-  <path d="M18 35 C25 35 30 40 33 47 C36 54 40 60 45 64 L31 64 C24 57 19 47 18 35 Z" fill="#ffffff"/>
-  <!-- golden ear patch -->
-  <path d="M42 22 C48 24 51 30 49 37 C45 33 42 28 42 22 Z" fill="#f2b632"/>
+  <!-- Small songbird seen from the side, facing right. -->
+  <g fill="#2f7d4f">
+    <!-- tail -->
+    <path d="M17 36 L3 43 Q3 47 7 47 L21 42 Z"/>
+    <!-- body -->
+    <ellipse cx="31" cy="37" rx="17" ry="12" transform="rotate(-18 31 37)"/>
+    <!-- head -->
+    <circle cx="45" cy="22" r="9"/>
+  </g>
   <!-- beak -->
-  <path d="M19 26 C13 27 7 30 3 33 C9 34 14 34 19 33 Z" fill="#f08a24"/>
+  <path d="M52.5 19.5 L61 22.5 L52.5 25 Z" fill="#e0a030"/>
+  <!-- wing -->
+  <path d="M21 34 Q30 26 41 31 Q35 41 23 41 Z" fill="#5fbf85"/>
   <!-- eye -->
-  <circle cx="27" cy="22" r="3.6" fill="#ffffff"/>
-  <circle cx="26" cy="22" r="2" fill="#1b1f1d"/>
+  <circle cx="47.5" cy="20.5" r="1.9" fill="#fff"/>
+  <!-- legs -->
+  <path d="M29 47 L27 57 M36 46 L37 57" stroke="#2f7d4f" stroke-width="2.4" stroke-linecap="round"/>
 </svg>
