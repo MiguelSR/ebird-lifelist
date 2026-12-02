@@ -54,6 +54,8 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   current+next month first), then daily increments. Output `recent/seasonal-MM.json`, one per month (days reported
   per province × species in that month and in the whole period, plus days covered). Both workflows share concurrency group `ebird-api`; publish via
   `scripts/publish_data.sh`, which merges into the `data` branch.
+- **Grouped life list** ("Agrupar por tipo", pref `grouped`): Merlin species groups from keyless
+  `/v2/ref/sppgroup/merlin?groupNameLocale=es_ES` (taxon-order ranges), owner wanted intuitive groups, not genus.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;
   approximate, no exotic status).
 - **Spanish names**: `api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es` works without key and

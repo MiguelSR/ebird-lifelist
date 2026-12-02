@@ -185,3 +185,16 @@ code { font-size: .9em; background: var(--badge); padding: 1px 5px; border-radiu
 .bird-more summary { cursor: pointer; color: var(--accent); font-weight: 600; width: max-content; }
 .bird-more p { margin: 6px 0 0; }
 .bird-more .bird-extract { -webkit-line-clamp: 6; }
+
+/* ---- grouped life list ---- */
+.species.grouped > li.group { list-style: none; border-bottom: 1px solid var(--border); }
+.species.grouped details > summary {
+  display: flex; align-items: baseline; gap: 8px; cursor: pointer; padding: 12px 4px 8px;
+  font-weight: 700; font-size: 1rem;
+}
+.group-count {
+  font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 99px;
+  background: var(--badge); color: var(--muted);
+}
+.species.grouped .species { padding: 0 0 6px; }
+.species.grouped .species .sp:last-child { border-bottom: 0; }

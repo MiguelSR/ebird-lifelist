@@ -38,6 +38,14 @@ ebird.org. So the page gets the data from your own browser session:
    binomial; spuhs, slashes, hybrids and domestics are non-countable). That export has no category or
    exotic status, so it is an approximation.
 
+### Grouping the life list
+
+"Agrupar por tipo" groups the list like Merlin does ("Garzas, Ibis y afines" puts herons, egrets
+and ibises together; "Limícolas", "Buitres, Gavilanes y afines"…), which is more intuitive than genus
+or family. Groups come from `https://api.ebird.org/v2/ref/sppgroup/merlin?groupNameLocale=es_ES`
+(keyless, CORS-enabled; each group is a range of eBird taxon order, matched against the life list's
+`Taxon Order`), cached for 30 days. Groups follow Merlin's order; species inside keep the chosen sort.
+
 ### Recommendations ("Próximas especies")
 
 eBird's own [Target Species](https://ebird.org/targets) page (logged in) lists the species you still

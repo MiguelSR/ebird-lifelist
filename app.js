@@ -26,6 +26,10 @@
   var EBIRD_ORIGIN = 'https://ebird.org';
   // Public, keyless, CORS-enabled at the time of writing (see README).
   var TAXONOMY_URL = 'https://api.ebird.org/v2/ref/taxonomy/ebird?fmt=csv&locale=es';
+  // Merlin's intuitive species groups ("Garzas, Ibis y Afines", "Limícolas"…), each a
+  // range of eBird taxon order. Public, keyless, CORS-enabled, Spain Spanish names.
+  var GROUPS_URL = 'https://api.ebird.org/v2/ref/sppgroup/merlin?groupNameLocale=es_ES';
+  var GROUPS_KEY = 'ebird-lifelist:groups';
 
   var MONTHS_EN = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   var MONTHS_ES_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -201,10 +205,11 @@
   var state = {
     data: null, // {kind, source, importedAt, species}
     es: load(ES_KEY) || {},
-    prefs: Object.assign({ sort: 'newest', region: '', esNames: true, showAll: false, view: 'list', targetRegion: '', travelKm: 50 }, load(PREFS_KEY) || {}),
+    prefs: Object.assign({ sort: 'newest', region: '', esNames: true, showAll: false, view: 'list', targetRegion: '', travelKm: 50, grouped: false }, load(PREFS_KEY) || {}),
     targets: load(TARGETS_KEY), // see importTargets()
     taxo: load(TAXO_KEY) || {}, // speciesCode -> [sci, spanish, english, familySci]
     wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
+    groups: (load(GROUPS_KEY) || {}).groups || null, // Merlin species groups
     all: load(RECENT_KEY), // grid.json from the daily job (see scripts/fetch_grid.py) + fetchedAt
     origin: load(ORIGIN_KEY), // {lat, lng} from geolocation (rounded), only in this browser
     season: load(SEASON_KEY), // seasonal-MM.json of the current month (scripts/fetch_seasonal.py) + fetchedAt
@@ -864,6 +869,51 @@
     sel.value = state.prefs.region;
   }
 
+  // ---------------------------------------------------------------- species groups
+  var groupsLoading = false;
+  /** Merlin species groups, cached for 30 days. */
+  function loadGroups() {
+    var c = load(GROUPS_KEY);
+    if (c && Date.now() - new Date(c.fetchedAt) < 30 * 86400e3) { state.groups = c.groups; return; }
+    if (groupsLoading) return;
+    groupsLoading = true;
+    fetch(GROUPS_URL)
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (groups) {
+        state.groups = groups;
+        save(GROUPS_KEY, { fetchedAt: new Date().toISOString(), groups: groups });
+        render();
+      })
+      .catch(function () { showStatus('No se pudieron cargar los grupos de especies de eBird.', 'warn'); })
+      .then(function () { groupsLoading = false; });
+  }
+  /** The Merlin group whose taxon-order range contains this species. */
+  function groupOf(s) {
+    var gs = state.groups || [];
+    for (var i = 0; i < gs.length; i++) {
+      var b = gs[i].taxonOrderBounds || [];
+      for (var j = 0; j < b.length; j++) {
+        if (s.taxonOrder >= b[j][0] && s.taxonOrder <= b[j][1]) return gs[i];
+      }
+    }
+    return null;
+  }
+  /** Species list grouped by kind of bird (Merlin groups, in Merlin's order). */
+  function groupedList(items) {
+    var byName = {}, order = [];
+    items.forEach(function (s) {
+      var g = groupOf(s), key = g ? g.groupName : 'Otras';
+      if (!byName[key]) { byName[key] = { name: key, order: g ? g.groupOrder : 1e9, items: [] }; order.push(byName[key]); }
+      byName[key].items.push(s);
+    });
+    order.sort(function (a, b) { return a.order - b.order; });
+    return order.map(function (g) {
+      return '<li class="group"><details open><summary><span class="group-name">' + esc(g.name) + '</span>' +
+        '<span class="group-count">' + g.items.length + '</span></summary>' +
+        '<ol class="species">' + g.items.map(speciesItem).join('') + '</ol></details></li>';
+    }).join('');
+  }
+
   function speciesItem(s) {
     var name = displayName(s);
     var badges = '';
@@ -937,6 +987,7 @@
     $('sort').value = state.prefs.sort;
     $('es-names').checked = state.prefs.esNames;
     $('show-all').checked = state.prefs.showAll;
+    $('grouped').checked = state.prefs.grouped;
     renderRegions();
 
     var list = baseList();
@@ -953,7 +1004,11 @@
       var items = sorted(list);
       $('count-line').textContent = nf(items.length) + (items.length === 1 ? ' especie' : ' especies') +
         (state.prefs.region || state.query.trim() ? ' con este filtro' : '');
-      $('species').innerHTML = items.length ? items.map(speciesItem).join('') : '<li class="muted">Ninguna especie coincide.</li>';
+      var grouped = state.prefs.grouped && state.groups;
+      if (state.prefs.grouped && !state.groups) loadGroups();
+      $('species').classList.toggle('grouped', !!grouped);
+      $('species').innerHTML = !items.length ? '<li class="muted">Ninguna especie coincide.</li>'
+        : grouped ? groupedList(items) : items.map(speciesItem).join('');
     } else {
       renderTimeline(list);
     }
@@ -1121,6 +1176,7 @@
     $('region').addEventListener('change', function () { setPref('region', this.value); });
     $('sort').addEventListener('change', function () { setPref('sort', this.value); });
     $('show-all').addEventListener('change', function () { setPref('showAll', this.checked); });
+    $('grouped').addEventListener('change', function () { setPref('grouped', this.checked); });
     $('es-names').addEventListener('change', function () { setPref('esNames', this.checked); ensureTaxonomy(); });
     $('targets-form').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -1156,6 +1212,7 @@
     ['ebird-lifelist:recent', 'ebird-lifelist:recent-all'].forEach(remove); // older data formats
     loadAll(false);
     loadSeason(false);
+    if (state.prefs.grouped) loadGroups();
     connectToBookmarklet();
   }
 
