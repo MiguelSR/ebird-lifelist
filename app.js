@@ -699,7 +699,10 @@
     G.regions.forEach(function (r) {
       if (!r.bounds) return;
       var lat = (r.bounds.minY + r.bounds.maxY) / 2, lng = (r.bounds.minX + r.bounds.maxX) / 2;
-      provinces[r.code] = { code: r.code, name: r.name, lat: lat, lng: lng, km: km(lat - O.lat, lng - O.lng, O.lat) };
+      provinces[r.code] = {
+        code: r.code, name: r.name, lat: lat, lng: lng, km: km(lat - O.lat, lng - O.lng, O.lat),
+        inside: boxContains(r.bounds, O.lat, O.lng)
+      };
     });
 
     function gridPlaces(code) {
@@ -719,6 +722,9 @@
         // age: most recent report in the cell or its neighbours (what the ease uses).
         return { key: e[0] + ',' + e[1], lat: lat, lng: lng, km: d, locs: e[2], areaLocs: locs, age: age, ease: ease, value: ease * close(d) };
       });
+      // The radius is a hard limit: only places within it count ("Toda España" = no limit).
+      if (travel) places = places.filter(function (p) { return p.km <= travel; });
+      if (!places.length) return null;
       places.sort(function (a, b) { return b.value - a.value; });
       // Place shown: the nearest one with a report in the last two weeks; failing that,
       // the nearest one at least half as good as the best. The radius decides which
@@ -744,6 +750,7 @@
       entries.forEach(function (e) {
         var prov = provinces[S.regions[e[0]]], cov = S.covered[e[0]];
         if (!prov || !cov[0]) return;
+        if (travel && !prov.inside && prov.km > travel) return; // province outside the radius
         var f = e[1] / cov[0], fYear = cov[1] ? e[2] / cov[1] : 0;
         var v = f * close(prov.km);
         if (!best || v > best.value) best = { province: prov, f: f, fYear: fYear, ratio: fYear ? f / fYear : 0, value: v };

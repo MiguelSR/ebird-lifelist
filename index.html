@@ -84,13 +84,13 @@
                  placeholder="ES-AN-GD o enlace de ebird.org/targets">
           <datalist id="region-codes"></datalist>
           <button type="submit" class="btn">Actualizar</button>
-          <label for="travel">Radio de viaje</label>
+          <label for="travel">Distancia</label>
           <select id="travel">
-            <option value="25">25 km</option>
-            <option value="50">50 km</option>
-            <option value="100">100 km</option>
-            <option value="200">200 km</option>
-            <option value="500">500 km</option>
+            <option value="25">Hasta 25 km</option>
+            <option value="50">Hasta 50 km</option>
+            <option value="100">Hasta 100 km</option>
+            <option value="200">Hasta 200 km</option>
+            <option value="500">Hasta 500 km</option>
             <option value="0">Toda España</option>
           </select>
           <button id="locate" type="button" class="btn ghost" title="Mide las distancias desde donde estás (la ubicación no sale de tu navegador)">📍 Usar mi ubicación</button>
@@ -108,7 +108,8 @@
               en <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a> en los últimos 30 días (contando las zonas de
               alrededor); las citas de más de dos semanas cuentan menos. Se calcula cada día; solo se publican esos recuentos, nunca puntos exactos.</li>
             <li><strong>Cercanía</strong>: baja con la distancia desde tu ubicación (o desde el centro de la zona elegida), según
-              tu radio de viaje: a esa distancia cuenta un 37 %, al doble un 14 %. Con «Toda España» la distancia no cuenta.</li>
+              la distancia elegida, que es un límite: solo cuentan los sitios a esa distancia o menos y, dentro, cuanto más cerca
+              mejor (en el límite cuenta un 37 %). Con «Toda España» no hay límite y la distancia no cuenta.</li>
           </ul>
           <p>La puntuación es la mejor combinación facilidad × cercanía, escalada de 0 a 100 y mostrada como «Muy fácil» (70 o más),
             «Fácil» (40–69) o «Posible». Como sitio se propone el más cercano con citas en las últimas dos semanas: ampliar el radio cambia qué especies salen, no te
