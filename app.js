@@ -489,10 +489,15 @@
   }
 
   // ---------------------------------------------------------------- recent sightings (all provinces)
-  /** Load grid.json from the daily job (cached for 6 h). */
+  /**
+   * Load grid.json from the daily job. A cached copy is reused only if it is
+   * today's (UTC) data; otherwise it is re-checked every 15 minutes, so a new
+   * daily file shows up soon after the job publishes it.
+   */
   function loadAll(force) {
-    var c = state.all;
-    if (!force && c && Date.now() - new Date(c.fetchedAt) < 6 * 3600e3) return Promise.resolve();
+    var c = state.all, age = c ? Date.now() - new Date(c.fetchedAt) : Infinity;
+    var today = new Date().toISOString().slice(0, 10);
+    if (!force && c && (age < 15 * 60e3 || (c.updated === today && age < 6 * 3600e3))) return Promise.resolve();
     return fetch(RECENT_BASE + 'grid.json')
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (d) {
