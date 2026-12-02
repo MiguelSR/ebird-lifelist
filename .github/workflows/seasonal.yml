@@ -7,7 +7,7 @@ name: Seasonal frequency
 
 on:
   schedule:
-    - cron: "47 0,6,12,18 * * *" # every 6 h; the 00:47 run ends before recent.yml (05:23)
+    - cron: "41 0,6,12,18 * * *" # every 6 h; the 00:41 run ends before recent.yml (05:17)
   workflow_dispatch:
 
 permissions:

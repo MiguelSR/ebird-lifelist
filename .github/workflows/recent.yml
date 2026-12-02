@@ -6,7 +6,7 @@ name: Recent sightings
 
 on:
   schedule:
-    - cron: "23 5 * * *" # daily, 05:23 UTC
+    - cron: "17 5 * * *" # daily, 05:17 UTC
   workflow_dispatch:
 
 permissions:

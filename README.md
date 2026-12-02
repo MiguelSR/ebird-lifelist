@@ -70,7 +70,7 @@ means a region and "recent" means "this time of year".
 
 ### Recent sightings grid (Spain, daily)
 
-`.github/workflows/recent.yml` runs daily (05:23 UTC, or by hand from the Actions tab) and runs
+`.github/workflows/recent.yml` runs daily (05:17 UTC, or by hand from the Actions tab) and runs
 `scripts/fetch_grid.py` with the owner's eBird API key from the repository secret `EBIRD_API_KEY`
 (sent only in the `x-ebirdapitoken` header to api.ebird.org, never printed or committed):
 
