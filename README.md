@@ -38,6 +38,12 @@ ebird.org. So the page gets the data from your own browser session:
    binomial; spuhs, slashes, hybrids and domestics are non-countable). That export has no category or
    exotic status, so it is an approximation.
 
+### Photos and links in the life list
+
+Each species row shows a Wikipedia thumbnail (fetched only when the row scrolls into view, cached in
+`localStorage`) and an "eBird ↗" link to the species page; the eBird species code comes from the
+public taxonomy (scientific name → `SPECIES_CODE`), cached per species.
+
 ### Grouping the life list
 
 "Agrupar por tipo" groups the list like Merlin does ("Garzas, Ibis y afines" puts herons, egrets

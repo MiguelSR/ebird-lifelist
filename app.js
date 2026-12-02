@@ -30,6 +30,7 @@
   // range of eBird taxon order. Public, keyless, CORS-enabled, Spain Spanish names.
   var GROUPS_URL = 'https://api.ebird.org/v2/ref/sppgroup/merlin?groupNameLocale=es_ES';
   var GROUPS_KEY = 'ebird-lifelist:groups';
+  var CODES_KEY = 'ebird-lifelist:codes';
 
   var MONTHS_EN = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   var MONTHS_ES_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -210,6 +211,7 @@
     taxo: load(TAXO_KEY) || {}, // speciesCode -> [sci, spanish, english, familySci]
     wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
     groups: (load(GROUPS_KEY) || {}).groups || null, // Merlin species groups
+    codes: load(CODES_KEY) || {}, // scientific name -> eBird species code (life list links)
     all: load(RECENT_KEY), // grid.json from the daily job (see scripts/fetch_grid.py) + fetchedAt
     origin: load(ORIGIN_KEY), // {lat, lng} from geolocation (rounded), only in this browser
     season: load(SEASON_KEY), // seasonal-MM.json of the current month (scripts/fetch_seasonal.py) + fetchedAt
@@ -258,7 +260,7 @@
   }
   function taxoMissing() {
     var miss = false;
-    if (state.data) miss = state.data.species.some(function (s) { return !(s.sci in state.es); });
+    if (state.data) miss = state.data.species.some(function (s) { return !(s.sci in state.es) || !(s.sci in state.codes); });
     if (state.targets) miss = miss || state.targets.species.some(function (t) { return !(t.code in state.taxo); });
     if (state.all) miss = miss || Object.keys(state.all.species).some(function (c) { return !(c in state.taxo); });
     if (state.season) miss = miss || Object.keys(state.season.species).some(function (c) { return !(c in state.taxo); });
@@ -267,7 +269,10 @@
   var taxoIndex = null; // in-memory {bySci, byCode, col} once downloaded
   function applyTaxonomy() {
     var t = taxoIndex;
-    if (state.data) state.data.species.forEach(function (s) { state.es[s.sci] = t.bySci[s.sci] || ''; });
+    if (state.data) state.data.species.forEach(function (s) {
+      state.es[s.sci] = t.bySci[s.sci] || '';
+      state.codes[s.sci] = t.codeBySci[s.sci] || '';
+    });
     if (state.targets) state.targets.species.forEach(function (x) {
       var r = t.byCode[x.code];
       state.taxo[x.code] = r ? [r[t.sci], r[t.com], x.en, r[t.fam]] : ['', '', x.en, ''];
@@ -281,6 +286,7 @@
       state.taxo[c] = r ? [r[t.sci], r[t.com], '', r[t.fam]] : ['', '', '', ''];
     });
     save(ES_KEY, state.es);
+    save(CODES_KEY, state.codes);
     save(TAXO_KEY, state.taxo);
     render();
   }
@@ -294,9 +300,13 @@
       .then(function (text) {
         var rows = parseCSV(text);
         var col = headerIndex(rows[0]);
-        var t = { sci: col('SCIENTIFIC_NAME'), com: col('COMMON_NAME'), fam: col('FAMILY_SCI_NAME'), bySci: {}, byCode: {} };
+        var t = { sci: col('SCIENTIFIC_NAME'), com: col('COMMON_NAME'), fam: col('FAMILY_SCI_NAME'), bySci: {}, byCode: {}, codeBySci: {} };
         var iCode = col('SPECIES_CODE');
-        for (var i = 1; i < rows.length; i++) { t.bySci[rows[i][t.sci]] = rows[i][t.com]; t.byCode[rows[i][iCode]] = rows[i]; }
+        for (var i = 1; i < rows.length; i++) {
+          t.bySci[rows[i][t.sci]] = rows[i][t.com];
+          t.byCode[rows[i][iCode]] = rows[i];
+          t.codeBySci[rows[i][t.sci]] = rows[i][iCode];
+        }
         taxoIndex = t;
         if (/taxonomía/.test($('status').textContent)) showStatus('');
         applyTaxonomy();
@@ -454,6 +464,10 @@
   }
   function fillWiki(sci) {
     var d = state.wiki[sci];
+    if (d && d.img) document.querySelectorAll('.sp[data-sci="' + CSS.escape(sci) + '"] .thumb').forEach(function (th) {
+      th.innerHTML = '<img loading="lazy" alt="" src="' + esc(d.img) + '">';
+      th.classList.remove('empty');
+    });
     document.querySelectorAll('.bird[data-sci="' + CSS.escape(sci) + '"]').forEach(function (card) {
       var photo = card.querySelector('.bird-photo');
       if (d && d.img) {
@@ -914,6 +928,25 @@
     }).join('');
   }
 
+  // Life-list photos are fetched from Wikipedia only when the row scrolls into view.
+  var thumbObserver = null;
+  function observeThumbs() {
+    var rows = document.querySelectorAll('#species .sp[data-sci] .thumb.empty');
+    if (!('IntersectionObserver' in window)) {
+      rows.forEach(function (th) { queueWiki(th.parentNode.getAttribute('data-sci')); });
+      return;
+    }
+    if (thumbObserver) thumbObserver.disconnect();
+    thumbObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        thumbObserver.unobserve(e.target);
+        queueWiki(e.target.parentNode.getAttribute('data-sci'));
+      });
+    }, { rootMargin: '300px' });
+    rows.forEach(function (th) { thumbObserver.observe(th); });
+  }
+
   function speciesItem(s) {
     var name = displayName(s);
     var badges = '';
@@ -925,11 +958,19 @@
     var date = s.subId
       ? '<a href="https://ebird.org/checklist/' + encodeURIComponent(s.subId) + '" target="_blank" rel="noopener" title="Ver lista">' + esc(fmtDate(s.date)) + '</a>'
       : esc(fmtDate(s.date));
-    return '<li class="sp">' +
+    var w = state.wiki[s.sci], code = state.codes[s.sci];
+    var thumb = w && w.img
+      ? '<div class="thumb"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
+      : '<div class="thumb empty"><span>🐦</span></div>';
+    var ebird = code
+      ? ' · <a class="sp-ebird" href="https://ebird.org/species/' + encodeURIComponent(code) + '" target="_blank" rel="noopener">eBird ↗</a>'
+      : '';
+    return '<li class="sp" data-sci="' + esc(s.sci) + '">' +
       '<span class="no" title="Especie nº ' + (s.lifeNo || '') + ' de tu lista">' + (s.lifeNo ? s.lifeNo : '–') + '</span>' +
+      thumb +
       '<div class="sp-main">' +
         '<div class="sp-name">' + esc(name) + ' ' + badges + '</div>' +
-        '<div class="sp-sci"><i>' + esc(s.sci) + '</i>' + (name !== s.common ? ' · ' + esc(s.common) : '') + '</div>' +
+        '<div class="sp-sci"><i>' + esc(s.sci) + '</i>' + (name !== s.common ? ' · ' + esc(s.common) : '') + ebird + '</div>' +
       '</div>' +
       '<div class="sp-where">' +
         '<div>' + date + (s.count ? ' · ' + esc(s.count) + ' ind.' : '') + '</div>' +
@@ -1009,6 +1050,7 @@
       $('species').classList.toggle('grouped', !!grouped);
       $('species').innerHTML = !items.length ? '<li class="muted">Ninguna especie coincide.</li>'
         : grouped ? groupedList(items) : items.map(speciesItem).join('');
+      observeThumbs();
     } else {
       renderTimeline(list);
     }
@@ -1199,7 +1241,7 @@
     });
     $('clear').addEventListener('click', function () {
       if (!confirm('¿Borrar la lista guardada en este navegador? (No afecta a eBird.)')) return;
-      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY, RECENT_KEY, ORIGIN_KEY, SEASON_KEY].forEach(remove);
+      [STORE_KEY, ES_KEY, TARGETS_KEY, TAXO_KEY, WIKI_KEY, RECENT_KEY, ORIGIN_KEY, SEASON_KEY, CODES_KEY].forEach(remove);
       state.data = null; state.es = {}; state.targets = null; state.taxo = {}; state.wiki = {}; state.all = null; state.origin = null; state.season = null;
       showStatus('Datos borrados de este navegador.', 'ok');
       render();
