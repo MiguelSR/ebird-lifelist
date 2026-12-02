@@ -426,21 +426,57 @@
   }
 
   // Wikipedia summaries (photo + short text), Spanish first, English fallback.
+  // Photos come from Wikimedia (mostly Commons) under various licences, so each
+  // one also gets its author and licence from the Commons API for attribution.
   var wikiQueue = [], wikiActive = 0;
+  var TEXT_LICENSE = 'https://creativecommons.org/licenses/by-sa/4.0/deed.es';
+  /** ".../wikipedia/commons/thumb/9/9d/Name.jpg/330px-Name.jpg" → {project: 'commons', name: 'Name.jpg'} */
+  function fileFromUrl(u) {
+    var m = /\/wikipedia\/([a-z-]+)\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/.exec(u || '');
+    return m ? { project: m[1], name: decodeURIComponent(m[2]) } : null;
+  }
   function wikiFetch(lang, sci) {
     return fetch('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(sci.replace(/ /g, '_')))
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || d.type === 'disambiguation' || !d.extract) return null;
+        var img = d.thumbnail && d.thumbnail.source;
         return {
-          title: d.title, extract: d.extract, lang: lang,
-          img: d.thumbnail && d.thumbnail.source,
+          title: d.title, extract: d.extract, lang: lang, img: img,
+          file: fileFromUrl((d.originalimage && d.originalimage.source) || img),
           url: d.content_urls && d.content_urls.desktop && d.content_urls.desktop.page
         };
       });
   }
+  function stripTags(html) {
+    var div = document.createElement('div');
+    div.innerHTML = html || '';
+    return div.textContent.replace(/\s+/g, ' ').trim();
+  }
+  /** Author and licence of a Wikimedia file: {author, license, licenseUrl, page}. */
+  function creditFetch(file) {
+    var host = file.project === 'commons' ? 'commons.wikimedia.org' : file.project + '.wikipedia.org';
+    var title = 'File:' + file.name;
+    var page = 'https://' + host + '/wiki/' + encodeURIComponent(title.replace(/ /g, '_')).replace('%3A', ':');
+    return fetch('https://' + host + '/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=extmetadata' +
+        '&iiextmetadatafilter=Artist|Credit|LicenseShortName|LicenseUrl&titles=' + encodeURIComponent(title))
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var pages = d && d.query && d.query.pages, info = null;
+        for (var k in pages) info = pages[k].imageinfo && pages[k].imageinfo[0];
+        var m = (info && info.extmetadata) || {};
+        var val = function (k) { return m[k] ? stripTags(m[k].value) : ''; };
+        return { author: val('Artist') || val('Credit'), license: val('LicenseShortName'), licenseUrl: m.LicenseUrl ? m.LicenseUrl.value : '', page: page };
+      })
+      .catch(function () { return { author: '', license: '', licenseUrl: '', page: page }; });
+  }
+  function needsWiki(sci) {
+    var w = state.wiki[sci];
+    // Entries cached before credits existed have no `file`: fetch them again.
+    return !(sci in state.wiki) || !!(w && w.img && (w.file === undefined || (w.file && w.credit === undefined)));
+  }
   function queueWiki(sci) {
-    if (!sci || sci in state.wiki || wikiQueue.indexOf(sci) !== -1) return;
+    if (!sci || !needsWiki(sci) || wikiQueue.indexOf(sci) !== -1) return;
     wikiQueue.push(sci);
     pumpWiki();
   }
@@ -449,8 +485,14 @@
       var sci = wikiQueue.shift();
       wikiActive++;
       (function (sci) {
-        wikiFetch('es', sci)
-          .then(function (d) { return d || wikiFetch('en', sci); })
+        var cached = state.wiki[sci];
+        var summary = cached && cached.file !== undefined ? Promise.resolve(cached)
+          : wikiFetch('es', sci).then(function (d) { return d || wikiFetch('en', sci); });
+        summary
+          .then(function (d) {
+            if (!d || !d.img || !d.file || d.credit !== undefined) return d;
+            return creditFetch(d.file).then(function (c) { d.credit = c; return d; });
+          })
           .catch(function () { return null; })
           .then(function (d) {
             wikiActive--;
@@ -462,20 +504,50 @@
       })(sci);
     }
   }
+  /** "Foto: Adrian198cm · Public domain" (plain text, for tooltips). */
+  function creditText(w) {
+    var c = w && w.credit;
+    if (!c) return 'Foto: Wikimedia';
+    return 'Foto: ' + (c.author || 'autor en Wikimedia') + (c.license ? ' · ' + c.license : '') + ' (Wikimedia)';
+  }
+  /** Photo linked to its Wikimedia file page, with the credit as tooltip. */
+  function photoHtml(w) {
+    var href = (w.credit && w.credit.page) || w.url || '#';
+    return '<a class="photo-link" href="' + esc(href) + '" target="_blank" rel="noopener" title="' + esc(creditText(w)) + '">' +
+      '<img loading="lazy" alt="" src="' + esc(w.img) + '"></a>';
+  }
+  /** Full credit line for the "Más" section: photo author + licence, and Wikipedia text licence. */
+  function creditHtml(w) {
+    if (!w) return '';
+    var parts = [];
+    if (w.img) {
+      var c = w.credit || {};
+      parts.push('Foto: ' + esc(c.author || 'autor en Wikimedia') +
+        (c.license ? ' · ' + (c.licenseUrl ? '<a href="' + esc(c.licenseUrl) + '" target="_blank" rel="noopener">' + esc(c.license) + '</a>' : esc(c.license)) : '') +
+        ' · <a href="' + esc(c.page || w.url || '#') + '" target="_blank" rel="noopener">Wikimedia</a>');
+    }
+    if (w.extract) {
+      parts.push('Texto: <a href="' + esc(w.url || '#') + '" target="_blank" rel="noopener">Wikipedia</a> · ' +
+        '<a href="' + TEXT_LICENSE + '" target="_blank" rel="noopener">CC BY-SA 4.0</a>');
+    }
+    return parts.join('<br>');
+  }
   function fillWiki(sci) {
     var d = state.wiki[sci];
     if (d && d.img) document.querySelectorAll('.sp[data-sci="' + CSS.escape(sci) + '"] .thumb').forEach(function (th) {
-      th.innerHTML = '<img loading="lazy" alt="" src="' + esc(d.img) + '">';
+      th.innerHTML = photoHtml(d);
       th.classList.remove('empty');
     });
     document.querySelectorAll('.bird[data-sci="' + CSS.escape(sci) + '"]').forEach(function (card) {
       var photo = card.querySelector('.bird-photo');
       if (d && d.img) {
-        photo.innerHTML = '<img loading="lazy" alt="" src="' + esc(d.img) + '">';
+        photo.innerHTML = photoHtml(d);
         photo.classList.remove('empty');
       }
       var ex = card.querySelector('.bird-extract');
       ex.textContent = d ? d.extract : '';
+      var cr = card.querySelector('.photo-credit');
+      if (cr) cr.innerHTML = creditHtml(d);
       var wl = card.querySelector('.wiki-link');
       if (d && d.url) { wl.href = d.url; wl.hidden = false; }
     });
@@ -740,7 +812,7 @@
     var label = easeLabel(t.score);
     var w = state.wiki[sci];
     var photo = w && w.img
-      ? '<div class="bird-photo"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
+      ? '<div class="bird-photo">' + photoHtml(w) + '</div>'
       : '<div class="bird-photo empty"><span>🐦</span></div>';
 
     // The one line that matters: where to go.
@@ -786,6 +858,7 @@
         '<details class="bird-more"><summary>Más</summary>' +
           more.map(function (m) { return '<p>' + m + '</p>'; }).join('') +
           '<p class="bird-extract">' + (w ? esc(w.extract) : '') + '</p>' +
+          '<p class="photo-credit">' + creditHtml(w) + '</p>' +
           '<p class="bird-links">' +
             '<a href="https://ebird.org/map/' + encodeURIComponent(t.code) + '" target="_blank" rel="noopener">Mapa</a>' +
             '<a class="wiki-link" href="' + (w && w.url ? esc(w.url) : '#') + '" target="_blank" rel="noopener"' + (w && w.url ? '' : ' hidden') + '>Wikipedia</a>' +
@@ -936,7 +1009,9 @@
   // Life-list photos are fetched from Wikipedia only when the row scrolls into view.
   var thumbObserver = null;
   function observeThumbs() {
-    var rows = document.querySelectorAll('#species .sp[data-sci] .thumb.empty');
+    var rows = [].filter.call(document.querySelectorAll('#species .sp[data-sci] .thumb'), function (th) {
+      return needsWiki(th.parentNode.getAttribute('data-sci'));
+    });
     if (!('IntersectionObserver' in window)) {
       rows.forEach(function (th) { queueWiki(th.parentNode.getAttribute('data-sci')); });
       return;
@@ -965,7 +1040,7 @@
       : esc(fmtDate(s.date));
     var w = state.wiki[s.sci], code = state.codes[s.sci];
     var thumb = w && w.img
-      ? '<div class="thumb"><img loading="lazy" alt="" src="' + esc(w.img) + '"></div>'
+      ? '<div class="thumb">' + photoHtml(w) + '</div>'
       : '<div class="thumb empty"><span>🐦</span></div>';
     var ebird = code
       ? ' · <a class="sp-ebird" href="https://ebird.org/species/' + encodeURIComponent(code) + '" target="_blank" rel="noopener">eBird ↗</a>'

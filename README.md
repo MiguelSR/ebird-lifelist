@@ -44,6 +44,14 @@ Each species row shows a Wikipedia thumbnail (fetched only when the row scrolls 
 `localStorage`) and an "eBird ↗" link to the species page; the eBird species code comes from the
 public taxonomy (scientific name → `SPECIES_CODE`), cached per species.
 
+### Photo and text credits
+
+Photos come from Wikimedia (mostly Commons) under various licences, and texts from Wikipedia
+(CC BY-SA). For each photo the app asks the Commons API (`prop=imageinfo&iiprop=extmetadata`, keyless,
+CORS with `origin=*`) for author and licence: every photo links to its file page and shows
+"Foto: author · licence" as tooltip, and cards list photo and text credits under "Más". The footer
+explains where credits are.
+
 ### Grouping the life list
 
 "Agrupar por tipo" groups the list like Merlin does ("Garzas, Ibis y afines" puts herons, egrets

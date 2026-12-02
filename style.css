@@ -206,3 +206,8 @@ code { font-size: .9em; background: var(--badge); padding: 1px 5px; border-radiu
 }
 .species.grouped .species { padding: 0 0 6px; }
 .species.grouped .species .sp:last-child { border-bottom: 0; }
+
+/* ---- photo credits ---- */
+.photo-link { display: block; width: 100%; height: 100%; }
+.photo-credit { font-size: .78rem; }
+.photo-credit:empty { display: none; }
