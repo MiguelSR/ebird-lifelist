@@ -976,11 +976,25 @@
   function placeLabel(score) {
     return score >= 70 ? ['Muy buena', 'easy'] : score >= 40 ? ['Buena', 'medium'] : ['Posible', 'hard'];
   }
+  /** Nearest labelled cell (public hotspot) within 20 km of a place, or null. */
+  function nearestSpot(p) {
+    var best = null, bestKm = 20, cell = state.all.cell;
+    Object.keys(state.all.cells || {}).forEach(function (k) {
+      var ij = k.split(','), lat = (+ij[0] + 0.5) * cell, lng = (+ij[1] + 0.5) * cell;
+      var d = km(lat - p.lat, lng - p.lng, p.lat);
+      if (d < bestKm) { bestKm = d; best = state.all.cells[k]; }
+    });
+    return best;
+  }
   /** Place card: photos of the easiest species, how many you need, distance; the full list on click. */
   function placeCard(p) {
     var spot = state.all.cells && state.all.cells[p.key];
     // Title: the cell's most-reported public hotspot, linked to its eBird page.
-    var title = spot ? spotLink(spot) + ' <span class="ext">↗</span>' : 'Zona sin punto público';
+    // Cells with only personal locations have no hotspot: name them after the nearest one.
+    var near = !spot && nearestSpot(p);
+    var title = spot ? spotLink(spot) + ' <span class="ext">↗</span>'
+      : near ? 'Cerca de ' + spotLink(near) + ' <span class="ext">↗</span>'
+        : (function (r) { return r ? 'Zona de ' + esc(r.name) : 'Zona sin hotspots'; })(regionForPoint(state.all.regions || [], p.lat, p.lng));
     var label = placeLabel(p.score), n = p.species.length;
     var thumb = function (code) {
       var sci = (state.taxo[code] || [])[0] || '', w = state.wiki[sci];
