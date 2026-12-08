@@ -78,6 +78,10 @@
       </section>
 
       <section id="view-targets" hidden>
+        <div class="seg" role="group" aria-label="Recomendar">
+          <button type="button" data-by="species" aria-pressed="true">🐦 Por especie</button>
+          <button type="button" data-by="place" aria-pressed="false">📍 Por sitio</button>
+        </div>
         <form id="targets-form" class="card targets-form">
           <label for="target-region">Zona</label>
           <input id="target-region" list="region-codes" autocomplete="off" spellcheck="false"
@@ -100,6 +104,18 @@
         <p class="center"><button id="targets-more" type="button" class="btn ghost" hidden>Mostrar más</button></p>
         <details class="muted small how">
           <summary>¿Cómo se calcula la puntuación?</summary>
+          <div id="how-places" hidden>
+            <p>Cada sitio es una zona de unos 10 km de España. Se cuentan las especies que te faltan con citas en
+              <a href="https://ebird.org" target="_blank" rel="noopener">eBird</a> en esa zona en los últimos 30 días, y cada
+              una suma según lo fácil que es verla allí: cuantos más lugares distintos de la zona la tienen, más suma (1 lugar ≈ ⅓,
+              2 lugares ½, 6 lugares ¾), y las citas de más de dos semanas suman menos.</p>
+            <p>Ese total se multiplica por la cercanía: la distancia elegida es un límite (no se muestra ningún sitio más lejos)
+              y, dentro, un sitio en el límite cuenta la mitad que uno a tu lado. Con «Toda España» la distancia no cuenta.
+              Los sitios propuestos están al menos a 15 km entre sí, para que no salga la misma excursión repetida.
+              La puntuación se muestra como «Muy buena» (70 o más sobre el mejor sitio), «Buena» (40–69) o «Posible».
+              Pulsa un sitio para ver todas sus especies.</p>
+          </div>
+          <div id="how-species">
           <p>Las distancias se miden desde tu ubicación o, si no la compartes, desde el centro de la zona: un código de región de
             eBird, como país (<code>ES</code>), comunidad (<code>ES-AN</code>) o provincia (<code>ES-AN-GD</code> es Granada).</p>
           <p>Para cada especie que te falta se busca <strong>el mejor sitio al que ir</strong>:</p>
@@ -117,6 +133,7 @@
             lejos aparece antes que una rareza vista una sola vez cerca de ti.
             Si pulsas el marcador en ebird.org, la ficha añade la frecuencia histórica de «Especies en la mira» (este mes y el
             siguiente) y la usa para desempatar. Tu ubicación no sale de tu navegador. Fotos y textos: Wikipedia.</p>
+          </div>
         </details>
       </section>
 

@@ -206,7 +206,7 @@
   var state = {
     data: null, // {kind, source, importedAt, species}
     es: load(ES_KEY) || {},
-    prefs: Object.assign({ sort: 'newest', region: '', esNames: true, showAll: false, view: 'list', targetRegion: '', travelKm: 50, grouped: false }, load(PREFS_KEY) || {}),
+    prefs: Object.assign({ sort: 'newest', region: '', esNames: true, showAll: false, view: 'list', targetRegion: '', travelKm: 50, grouped: false, targetsBy: 'species' }, load(PREFS_KEY) || {}),
     targets: load(TARGETS_KEY), // see importTargets()
     taxo: load(TAXO_KEY) || {}, // speciesCode -> [sci, spanish, english, familySci]
     wiki: load(WIKI_KEY) || {}, // sci -> {title, extract, img, url} | 0 (not found)
@@ -534,6 +534,10 @@
   }
   function fillWiki(sci) {
     var d = state.wiki[sci];
+    if (d && d.img) document.querySelectorAll('[data-thumb="' + CSS.escape(sci) + '"]').forEach(function (th) {
+      th.innerHTML = photoHtml(d);
+      th.classList.remove('empty');
+    });
     if (d && d.img) document.querySelectorAll('.sp[data-sci="' + CSS.escape(sci) + '"] .thumb').forEach(function (th) {
       th.innerHTML = photoHtml(d);
       th.classList.remove('empty');
@@ -777,6 +781,54 @@
     return { list: list, mode: 'places', origin: O, season: S };
   }
 
+  /**
+   * Rank places (grid cells, ~10 km) by how many species you still need you could see there.
+   *
+   *   chance(species) = locations / (locations + 2) × recency(days since latest)
+   *                     (1 location → 0.33, 2 → 0.5, 6 → 0.75; reports older than two weeks fade)
+   *   expected        = Σ chance over the species you need reported in the cell in the last 30 days
+   *   score           = expected × (1 − 0.5 × km / travel radius)   (no distance term for "Toda España")
+   *
+   * The radius is a hard limit, as for species. Places are picked greedily at least 15 km
+   * apart so neighbouring cells don't fill the list with the same trip.
+   */
+  function placeRecommendations() {
+    var G = state.all && state.all.cell ? state.all : null;
+    var O = G && originPoint();
+    if (!O) return null;
+    var travel = state.prefs.travelKm == null ? 50 : state.prefs.travelKm, seen = lifeSciSet(), cell = G.cell;
+    var cells = {};
+    Object.keys(G.species).forEach(function (code) {
+      var tx = state.taxo[code];
+      if (!tx || !tx[0] || seen[tx[0]]) return;
+      G.species[code].forEach(function (e) {
+        var key = e[0] + ',' + e[1], c = cells[key];
+        if (!c) {
+          var lat = (e[0] + 0.5) * cell, lng = (e[1] + 0.5) * cell;
+          c = cells[key] = { key: key, lat: lat, lng: lng, km: km(lat - O.lat, lng - O.lng, O.lat), species: [], expected: 0 };
+          if (travel && c.km > travel) c.out = true;
+        }
+        if (c.out) return;
+        var chance = e[2] / (e[2] + 2) * recency(e[3]);
+        c.species.push({ code: code, locs: e[2], age: e[3], chance: chance });
+        c.expected += chance;
+      });
+    });
+    var list = Object.keys(cells).map(function (k) { return cells[k]; }).filter(function (c) { return !c.out && c.species.length; });
+    list.forEach(function (c) {
+      c.value = c.expected * (travel ? 1 - 0.5 * Math.min(1, c.km / travel) : 1);
+      c.species.sort(function (a, b) { return b.chance - a.chance || a.age - b.age; });
+    });
+    list.sort(function (a, b) { return b.value - a.value; });
+    var chosen = [];
+    list.forEach(function (p) {
+      if (chosen.every(function (c) { return km(p.lat - c.lat, p.lng - c.lng, p.lat) >= 15; })) chosen.push(p);
+    });
+    var max = chosen.length ? chosen[0].value : 1;
+    chosen.forEach(function (p) { p.score = Math.max(1, Math.round(100 * p.value / max)); });
+    return { list: chosen, origin: O };
+  }
+
   function fmtKm(d) {
     return d < 3 ? 'muy cerca' : 'a ' + (d < 10 ? d.toFixed(0) : Math.round(d / 5) * 5) + ' km';
   }
@@ -882,6 +934,11 @@
     $('region-codes').innerHTML = Object.keys(codes).sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join('');
 
     $('travel').value = String(state.prefs.travelKm == null ? 50 : state.prefs.travelKm);
+    var byPlace = state.prefs.targetsBy === 'place';
+    document.querySelectorAll('[data-by]').forEach(function (b) { b.setAttribute('aria-pressed', String((b.dataset.by === 'place') === byPlace)); });
+    $('how-species').hidden = byPlace;
+    $('how-places').hidden = !byPlace;
+    if (byPlace) { renderPlaces(); return; }
     var t = state.targets, rec = recommendations();
     if (!rec.list.length) {
       var why = !state.all
@@ -907,6 +964,75 @@
       : '<p class="muted">No hay especies que te falten con estos datos. ¡Enhorabuena!</p>';
     $('targets-more').hidden = rec.list.length <= state.targetsShown;
     shown.forEach(function (s) { var tx = state.taxo[s.code]; if (tx && tx[0]) queueWiki(tx[0]); });
+  }
+
+  function speciesName(code) {
+    var tx = state.taxo[code] || [];
+    return (state.prefs.esNames && tx[1]) || tx[2] || tx[1] || code;
+  }
+  function placeLabel(score) {
+    return score >= 70 ? ['Muy buena', 'easy'] : score >= 40 ? ['Buena', 'medium'] : ['Posible', 'hard'];
+  }
+  /** Place card: photos of the easiest species, how many you need, distance; the full list on click. */
+  function placeCard(p) {
+    var spot = state.all.cells && state.all.cells[p.key];
+    // Title: the cell's most-reported public hotspot, linked to its eBird page.
+    var title = spot ? spotLink(spot) + ' <span class="ext">↗</span>' : 'Zona sin punto público';
+    var label = placeLabel(p.score), n = p.species.length;
+    var thumb = function (code) {
+      var sci = (state.taxo[code] || [])[0] || '', w = state.wiki[sci];
+      return '<div class="thumb' + (w && w.img ? '' : ' empty') + '" data-thumb="' + esc(sci) + '">' +
+        (w && w.img ? photoHtml(w) : '<span>🐦</span>') + '</div>';
+    };
+    var mosaic = p.species.slice(0, 4).map(function (s) { return thumb(s.code); }).join('');
+    var easiest = p.species.slice(0, 3).map(function (s) { return esc(speciesName(s.code)); }).join(', ');
+    var items = p.species.map(function (s) {
+      var sci = (state.taxo[s.code] || [])[0] || '';
+      return '<li class="pl-sp" data-sci="' + esc(sci) + '">' + thumb(s.code) +
+        '<div><div class="pl-name">' + esc(speciesName(s.code)) + '</div>' +
+        '<div class="muted small">vista ' + fmtAge(s.age) + ' · ' + s.locs + (s.locs === 1 ? ' lugar' : ' lugares') + '</div></div>' +
+        '<a href="https://ebird.org/species/' + encodeURIComponent(s.code) + '" target="_blank" rel="noopener">eBird ↗</a></li>';
+    }).join('');
+    var map = 'https://www.openstreetmap.org/?mlat=' + p.lat.toFixed(2) + '&mlon=' + p.lng.toFixed(2) + '#map=12/' +
+      p.lat.toFixed(2) + '/' + p.lng.toFixed(2);
+    return '<article class="place card" data-key="' + esc(p.key) + '">' +
+      '<div class="place-mosaic n' + Math.min(4, n) + '">' + mosaic + '</div>' +
+      '<div class="bird-body">' +
+        '<div class="bird-top"><h3>' + title + '</h3>' +
+          '<span class="chip ' + label[1] + '" title="Puntuación ' + p.score + ' de 100">' + label[0] + '</span></div>' +
+        '<div class="place-count"><strong>' + n + '</strong> ' + (n === 1 ? 'especie que te falta' : 'especies que te faltan') +
+          ' · ' + fmtKm(p.km) + '</div>' +
+        '<div class="muted small">Las más fáciles: ' + easiest + '.</div>' +
+        '<div class="bird-foot">' +
+          '<details class="bird-more place-species"><summary>Ver ' + (n === 1 ? 'la especie' : 'las ' + n + ' especies') + '</summary>' +
+            '<ol class="pl-list">' + items + '</ol>' +
+            '<p class="bird-links"><a href="' + map + '" target="_blank" rel="noopener">Ver la zona en el mapa</a></p>' +
+          '</details></div>' +
+      '</div></article>';
+  }
+  function renderPlaces() {
+    var rec = placeRecommendations();
+    if (!rec || !rec.list.length) {
+      var why = !state.all
+        ? 'Los avistamientos recientes todavía no están disponibles (se actualizan una vez al día).'
+        : taxoLoading
+          ? 'Preparando la lista (descargando los nombres de las especies)…'
+          : !rec
+            ? 'Usa tu ubicación o escribe una zona de España (p. ej. ES-AN-GD) para ver los mejores sitios cerca.'
+            : 'No hay sitios con especies que te falten a esta distancia. Prueba a ampliarla.';
+      $('targets-meta').textContent = '';
+      $('targets').innerHTML = '<p class="muted">' + esc(why) + '</p>';
+      $('targets-more').hidden = true;
+      return;
+    }
+    $('targets-meta').textContent = nf(rec.list.length) + (rec.list.length === 1 ? ' sitio' : ' sitios') + ' con especies que te faltan ' +
+      (state.origin ? 'cerca de ti' : 'cerca de ' + targetRegion()) + ' · datos de eBird del ' + fmtDate(state.all.updated);
+    var shown = rec.list.slice(0, state.targetsShown);
+    $('targets').innerHTML = shown.map(placeCard).join('');
+    $('targets-more').hidden = rec.list.length <= state.targetsShown;
+    shown.forEach(function (p) {
+      p.species.slice(0, 4).forEach(function (s) { var tx = state.taxo[s.code]; if (tx && tx[0]) queueWiki(tx[0]); });
+    });
   }
 
   // ---------------------------------------------------------------- render
@@ -1323,6 +1449,21 @@
     $('locate').addEventListener('click', locate);
     $('travel').addEventListener('change', function () { setPref('travelKm', +this.value); });
     $('targets-more').addEventListener('click', function () { state.targetsShown += 24; render(); });
+    document.querySelectorAll('[data-by]').forEach(function (b) {
+      b.addEventListener('click', function () { state.targetsShown = 24; setPref('targetsBy', b.dataset.by); });
+    });
+    // Clicking a place card (outside its links) opens or closes its species list.
+    $('targets').addEventListener('click', function (e) {
+      var card = e.target.closest('.place');
+      if (!card || e.target.closest('a, summary, .pl-list')) return;
+      var d = card.querySelector('.place-species');
+      d.open = !d.open;
+    });
+    // Photos of a place's species are fetched only once its list is opened.
+    $('targets').addEventListener('toggle', function (e) {
+      if (!e.target.classList.contains('place-species') || !e.target.open) return;
+      e.target.querySelectorAll('.pl-sp[data-sci]').forEach(function (li) { if (li.dataset.sci) queueWiki(li.dataset.sci); });
+    }, true);
     document.querySelectorAll('[role=tab]').forEach(function (t) {
       t.addEventListener('click', function () { setPref('view', t.dataset.view); });
     });

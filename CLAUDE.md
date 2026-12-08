@@ -54,6 +54,9 @@ on a static page hosted on GitHub Pages (owner: GitHub user MiguelSR, site migue
   current+next month first), then daily increments. Output `recent/seasonal-MM.json`, one per month (days reported
   per province × species in that month and in the whole period, plus days covered). Both workflows share concurrency group `ebird-api`; publish via
   `scripts/publish_data.sh`, which merges into the `data` branch.
+- **"Por sitio"** (pref `targetsBy: 'species'|'place'`): ranks grid cells by Σ over needed species of
+  locs/(locs+2) × recency, × (1 − 0.5·km/radius); radius is a hard limit (owner asked); picks ≥ 15 km apart;
+  click a card for the species breakdown.
 - **Grouped life list** ("Agrupar por tipo", pref `grouped`): Merlin species groups from keyless
   `/v2/ref/sppgroup/merlin?groupNameLocale=es_ES` (taxon-order ranges), owner wanted intuitive groups, not genus.
 - **Fallbacks**: upload the life list CSV, or `MyEBirdData.csv` (first record per species computed;

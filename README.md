@@ -118,6 +118,20 @@ Both workflows share the `ebird-api` concurrency group (never two jobs on the ke
 publish through `scripts/publish_data.sh`, which keeps the other job's files on the `data` branch.
 GitHub Actions is free and unmetered for public repos; jobs are limited to 6 h, hence the chunks.
 
+#### "Por sitio": the best places to go
+
+A switch in "Próximas especies" ranks places instead of species: each ~10 km grid cell, by how many
+species you still need were reported there in the last 30 days.
+
+```
+chance   = locations/(locations + 2) × recency      (per needed species in the cell: 1 location ⅓, 2 ½, 6 ¾)
+expected = Σ chance
+score    = expected × (1 − 0.5 × km / radius)        (radius is a hard limit; "Toda España": no distance term)
+```
+
+Places are picked at least 15 km apart, named after the cell's most-reported public hotspot, and
+show a mosaic of the easiest species; clicking a card lists all of them (photos load only then).
+
 #### Ranking: the best place to go for each species
 
 Recommendations are not tied to eBird regions. For every species not in your life list and every
