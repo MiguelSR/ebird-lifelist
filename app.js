@@ -832,10 +832,13 @@
   function fmtKm(d) {
     return d < 3 ? 'muy cerca' : 'a ' + (d < 10 ? d.toFixed(0) : Math.round(d / 5) * 5) + ' km';
   }
-  /** "Sierra Nevada PNat--Humedal de Padul" → "Humedal de Padul" (eBird hotspot names nest with "--"). */
+  /**
+   * eBird hotspot names nest with "--": "Caleta de Velez--Puerto" → "Caleta de Velez – Puerto".
+   * Keep the last two levels: the last one alone ("Puerto", "Pueblo", "Embalse") is often meaningless.
+   */
   function shortSpot(name) {
-    var parts = String(name).split(/\s*(?:--|—)\s*/);
-    return parts[parts.length - 1] || name;
+    var parts = String(name).split(/\s*(?:--|—)\s*/).filter(Boolean);
+    return parts.slice(-2).join(' – ') || String(name);
   }
   function spotLink(spot) {
     return '<a href="https://ebird.org/hotspot/' + encodeURIComponent(spot[1]) + '" target="_blank" rel="noopener" title="' +
